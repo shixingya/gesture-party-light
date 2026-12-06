@@ -8,12 +8,13 @@ export type GestureKind =
   | 'one'
   | 'two'
   | 'three'
-  | 'four';
+  | 'four'
+  | 'ok';
 
 /**
  * 由 21 个手部关键点判定手势语义（与 MediaPipe SDK 解耦）。
  *
- * 判定顺序（与基线项目一致）：先判 1/2/3/4 指，再判握拳，最后判张开手掌。
+ * 判定顺序（与基线项目一致）：先判 OK，再判 1/2/3/4 指，然后判握拳，最后判张开手掌。
  * 这样同一帧里多种语义不会打架：伸食指时即使其余手指收拢也判为 'one'。
  */
 export function classifyGesture(
@@ -39,6 +40,21 @@ export function classifyGesture(
   const thumbDistance = distance(LANDMARK_INDEX.thumbTip);
   const thumbCurled = thumbDistance < cfg.thumbCurledThreshold;
   const thumbExtended = thumbDistance > cfg.thumbCurledThreshold;
+
+  // OK 手势：拇指与食指捏合成圈，其余三指伸直
+  // （捏合是强特征，必须先于伸指与张开判定，否则会被判成 'four' 或 'open'）
+  const pinchDistance = Math.hypot(
+    lm[LANDMARK_INDEX.thumbTip].x - lm[LANDMARK_INDEX.indexTip].x,
+    lm[LANDMARK_INDEX.thumbTip].y - lm[LANDMARK_INDEX.indexTip].y
+  );
+  if (
+    pinchDistance < cfg.okPinchThreshold &&
+    middleExtended &&
+    ringExtended &&
+    pinkyExtended
+  ) {
+    return 'ok';
+  }
 
   // 四指伸直、拇指收拢
   if (indexExtended && middleExtended && ringExtended && pinkyExtended && !thumbExtended) {

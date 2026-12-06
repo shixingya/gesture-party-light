@@ -32,6 +32,7 @@ describe('KEY_MAP', () => {
     expect(KEY_MAP['f']).toBe('fullscreen');
     expect(KEY_MAP['h']).toBe('hideUi');
     expect(KEY_MAP['s']).toBe('save');
+    expect(KEY_MAP['k']).toBe('capture');
     expect(KEY_MAP['Escape']).toBe('exitFullscreen');
   });
 });
@@ -50,6 +51,7 @@ describe('createPointerController', () => {
       onToggleFullscreen: vi.fn(),
       onToggleUi: vi.fn(),
       onSavePreset: vi.fn(),
+      onCapturePhoto: vi.fn(),
     });
 
     element.dispatchEvent(mouse('mousedown', { clientX: 100, clientY: 100 }));
@@ -74,6 +76,7 @@ describe('createPointerController', () => {
       onToggleFullscreen: vi.fn(),
       onToggleUi: vi.fn(),
       onSavePreset: vi.fn(),
+      onCapturePhoto: vi.fn(),
     });
 
     element.dispatchEvent(wheel(-120));
@@ -100,6 +103,7 @@ describe('createPointerController', () => {
       onToggleFullscreen: vi.fn(),
       onToggleUi: vi.fn(),
       onSavePreset: vi.fn(),
+      onCapturePhoto: vi.fn(),
     });
 
     element.dispatchEvent(mouse('contextmenu', { clientX: 10, clientY: 10 }));
@@ -126,6 +130,7 @@ describe('createPointerController', () => {
       onToggleFullscreen: vi.fn(),
       onToggleUi: vi.fn(),
       onSavePreset: vi.fn(),
+      onCapturePhoto: vi.fn(),
     });
 
     element.dispatchEvent(mouse('dblclick'));
@@ -147,6 +152,7 @@ describe('createPointerController', () => {
       onToggleFullscreen: vi.fn(),
       onToggleUi: vi.fn(),
       onSavePreset: vi.fn(),
+      onCapturePhoto: vi.fn(),
     });
 
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'c' }));
@@ -171,6 +177,7 @@ describe('createPointerController', () => {
       onToggleFullscreen: vi.fn(),
       onToggleUi: vi.fn(),
       onSavePreset: vi.fn(),
+      onCapturePhoto: vi.fn(),
     });
 
     // 手势通道先占用花瓣雨
@@ -180,6 +187,29 @@ describe('createPointerController', () => {
 
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'p' }));
     expect(stage.intent.petalRain).toBe(false);
+    binding.dispose();
+  });
+
+  it('按 K 键拍照', () => {
+    const stage = new Stage('twelveGods');
+    const element = makeElement();
+    const onCapturePhoto = vi.fn();
+    const binding = createPointerController({
+      element,
+      stage,
+      onSceneChange: vi.fn(),
+      onFireworks: vi.fn(),
+      onPetalRain: vi.fn(),
+      onToggleMorph: vi.fn(),
+      onToggleFullscreen: vi.fn(),
+      onToggleUi: vi.fn(),
+      onSavePreset: vi.fn(),
+      onCapturePhoto,
+    });
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k' }));
+
+    expect(onCapturePhoto).toHaveBeenCalledTimes(1);
     binding.dispose();
   });
 
@@ -196,6 +226,7 @@ describe('createPointerController', () => {
       onToggleFullscreen: vi.fn(),
       onToggleUi: vi.fn(),
       onSavePreset: vi.fn(),
+      onCapturePhoto: vi.fn(),
     });
 
     binding.dispose();

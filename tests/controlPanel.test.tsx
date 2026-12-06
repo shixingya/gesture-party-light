@@ -3,12 +3,21 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { ControlPanel } from '../src/ui/ControlPanel';
 import { DEFAULT_CONFIG } from '../src/core/config';
 import type { SavedPreset } from '../src/core/presets';
+import type { PhotoRecord } from '../src/core/camera/photoStore';
 
 const samplePreset: SavedPreset = {
   id: 'p1',
   name: '婚礼现场',
   config: { ...DEFAULT_CONFIG, sceneId: 'wedding' },
   createdAt: 0,
+};
+
+const samplePhoto: PhotoRecord = {
+  id: 'photo-1',
+  dataUrl: 'data:image/png;base64,AAA',
+  createdAt: 1000,
+  width: 480,
+  height: 640,
 };
 
 function renderPanel(overrides: Partial<Parameters<typeof ControlPanel>[0]> = {}) {
@@ -23,6 +32,11 @@ function renderPanel(overrides: Partial<Parameters<typeof ControlPanel>[0]> = {}
     presets: [] as SavedPreset[],
     onApplyPreset: vi.fn(),
     onDeletePreset: vi.fn(),
+    photos: [] as PhotoRecord[],
+    onDownloadPhoto: vi.fn(),
+    onDeletePhoto: vi.fn(),
+    photoAutoDownload: true,
+    onPhotoAutoDownloadChange: vi.fn(),
     ...overrides,
   };
   const view = render(<ControlPanel {...props} />);
@@ -119,5 +133,24 @@ describe('ControlPanel', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '删除 婚礼现场' }));
     expect(props.onDeletePreset).toHaveBeenCalledWith('p1');
+  });
+
+  it('本地相册展示已拍照片并可删除', () => {
+    const { props } = renderPanel({ photos: [samplePhoto] });
+
+    expect(screen.getByRole('img', { name: '本地照片 1' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '删除 本地照片 1' }));
+    expect(props.onDeletePhoto).toHaveBeenCalledWith('photo-1');
+  });
+
+  it('本地相册提供下载与自动下载开关', () => {
+    const { props } = renderPanel({ photos: [samplePhoto] });
+
+    fireEvent.click(screen.getByRole('button', { name: '下载 本地照片 1' }));
+    expect(props.onDownloadPhoto).toHaveBeenCalledWith(samplePhoto);
+
+    fireEvent.click(screen.getByLabelText('拍照同时下载到本机'));
+    expect(props.onPhotoAutoDownloadChange).toHaveBeenCalledWith(false);
   });
 });

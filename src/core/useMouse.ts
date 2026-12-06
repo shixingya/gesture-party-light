@@ -12,6 +12,7 @@ export type PointerAction =
   | 'fullscreen'
   | 'hideUi'
   | 'save'
+  | 'capture'
   | 'exitFullscreen';
 
 export const KEY_MAP: Record<string, PointerAction> = {
@@ -24,6 +25,7 @@ export const KEY_MAP: Record<string, PointerAction> = {
   f: 'fullscreen',
   h: 'hideUi',
   s: 'save',
+  k: 'capture',
   Escape: 'exitFullscreen',
 };
 
@@ -41,6 +43,8 @@ export interface PointerControllerOptions {
   onToggleFullscreen: () => void;
   onToggleUi: () => void;
   onSavePreset: () => void;
+  /** 拍照：OK 手势的键盘等效操作 */
+  onCapturePhoto: () => void;
 }
 
 /** 每像素拖拽对应的旋转角（弧度） */
@@ -181,6 +185,9 @@ export function createPointerController(
         break;
       case 'save':
         opts.onSavePreset();
+        break;
+      case 'capture':
+        opts.onCapturePhoto();
         break;
     }
     event.preventDefault();

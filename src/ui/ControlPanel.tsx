@@ -6,7 +6,9 @@ import { PALETTES } from '../themes/palettes';
 import { COPY_VARIANTS, DEFAULT_NAMES } from '../themes/templates';
 import { fillTemplate, resolveNames } from '../themes/copy';
 import type { SavedPreset } from '../core/presets';
+import type { PhotoRecord } from '../core/camera/photoStore';
 import { SceneThumb } from './SceneThumb';
+import { PhotoGallery } from './PhotoGallery';
 import { QUALITY_LABELS, UI_COPY } from './copy';
 
 export interface ControlPanelProps {
@@ -22,6 +24,13 @@ export interface ControlPanelProps {
   presets: SavedPreset[];
   onApplyPreset: (preset: SavedPreset) => void;
   onDeletePreset: (id: string) => void;
+  /** 本地相册：已拍照片 */
+  photos: PhotoRecord[];
+  onDownloadPhoto: (photo: PhotoRecord) => void;
+  onDeletePhoto: (id: string) => void;
+  /** 拍照后是否自动下载一份到本机下载目录 */
+  photoAutoDownload: boolean;
+  onPhotoAutoDownloadChange: (enabled: boolean) => void;
 }
 
 function Section({
@@ -57,6 +66,11 @@ export function ControlPanel(props: ControlPanelProps) {
     presets,
     onApplyPreset,
     onDeletePreset,
+    photos,
+    onDownloadPhoto,
+    onDeletePhoto,
+    photoAutoDownload,
+    onPhotoAutoDownloadChange,
   } = props;
 
   const [presetName, setPresetName] = useState('');
@@ -305,6 +319,21 @@ export function ControlPanel(props: ControlPanelProps) {
             ))}
           </ul>
         )}
+      </Section>
+      <Section title={UI_COPY.photos}>
+        <PhotoGallery
+          photos={photos}
+          onDownload={onDownloadPhoto}
+          onDelete={onDeletePhoto}
+        />
+        <label className="flex items-center gap-2 text-xs text-white/60">
+          <input
+            type="checkbox"
+            checked={photoAutoDownload}
+            onChange={(event) => onPhotoAutoDownloadChange(event.target.checked)}
+          />
+          {UI_COPY.photoAutoDownload}
+        </label>
       </Section>
     </aside>
   );

@@ -15,6 +15,21 @@ import { Effects } from './core/Effects';
 import { EffectController } from './core/EffectController';
 import { createPointerController, type PointerBinding } from './core/useMouse';
 import { useGesture } from './core/useGesture';
+import { capturePhoto } from './core/camera/captureFrame';
+import {
+  createPhotoRecord,
+  downloadPhoto,
+} from './core/camera/photoFile';
+import {
+  loadPhotoAutoDownload,
+  savePhotoAutoDownload,
+} from './core/camera/photoPrefs';
+import {
+  createDefaultPhotoStore,
+  type PhotoRecord,
+  type PhotoStore,
+} from './core/camera/photoStore';
+import { shouldCaptureOnGesture } from './core/camera/photoTrigger';
 import { LANDMARK_INDEX, type HandLandmarks } from './core/gesture/HandLandmarks';
 import type { GestureKind } from './core/gesture/semantics';
 import { SCENES, getScene } from './shapes/registry';
@@ -73,6 +88,7 @@ export default function App() {
   const effectsRef = useRef<Effects | null>(null);
   const effectControllerRef = useRef<EffectController | null>(null);
   const cameraRef = useRef({ distance: 60, centerY: 0 });
+  const photoStoreRef = useRef<PhotoStore | null>(null);
   const gestureRef = useRef<GestureState>({
     kind: 'none',
     baseRotation: { x: 0, y: 0 },
@@ -87,6 +103,10 @@ export default function App() {
   const [gestureEnabled, setGestureEnabled] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
   const [presets, setPresets] = useState<SavedPreset[]>(() => listPresets());
+  const [photos, setPhotos] = useState<PhotoRecord[]>([]);
+  const [photoAutoDownload, setPhotoAutoDownload] = useState<boolean>(() =>
+    loadPhotoAutoDownload()
+  );
 
   const configRef = useRef(config);
   configRef.current = config;
@@ -94,6 +114,8 @@ export default function App() {
   variantRef.current = variantIndex;
   const uiVisibleRef = useRef(uiVisible);
   uiVisibleRef.current = uiVisible;
+  const photoAutoDownloadRef = useRef(photoAutoDownload);
+  photoAutoDownloadRef.current = photoAutoDownload;
 
   /** 重建 morph 目标点阵：几何 + 主标题 + 副标题 */
   const rebuildTargets = useCallback((): void => {
@@ -265,6 +287,48 @@ export default function App() {
     [switchScene]
   );
 
+  /** 拍一张当前摄像头画面，存入本地相册（并按偏好下载到本机） */
+  const handleCapturePhoto = useCallback(async (): Promise<void> => {
+    const video = videoRef.current;
+    const store = photoStoreRef.current;
+    if (!video || !store) return;
+
+    const shot = capturePhoto(video);
+    if (!shot) {
+      setNotice('摄像头还没准备好，稍后再拍');
+      return;
+    }
+
+    const photo = createPhotoRecord(shot, Date.now());
+    await store.add(photo);
+    setPhotos(await store.list());
+    if (photoAutoDownloadRef.current) {
+      downloadPhoto(photo);
+    }
+    setNotice('已拍照，存入本地相册');
+  }, []);
+
+  /** 删除一张本地照片 */
+  const handleDeletePhoto = useCallback(async (id: string): Promise<void> => {
+    const store = photoStoreRef.current;
+    if (!store) return;
+    await store.remove(id);
+    setPhotos(await store.list());
+  }, []);
+
+  /** 把本地照片下载到本机 */
+  const handleDownloadPhoto = useCallback((photo: PhotoRecord): void => {
+    if (!downloadPhoto(photo)) {
+      setNotice('下载失败，可稍后重试');
+    }
+  }, []);
+
+  /** 切换「拍照同时下载到本机」 */
+  const handlePhotoAutoDownloadChange = useCallback((enabled: boolean): void => {
+    setPhotoAutoDownload(enabled);
+    savePhotoAutoDownload(enabled);
+  }, []);
+
   const handleGesture = useCallback(
     (kind: GestureKind, lm: HandLandmarks): void => {
       const stage = stageRef.current;
@@ -285,6 +349,15 @@ export default function App() {
         state.baseRotation = { ...stage.intent.rotation };
         state.baseZoom = stage.intent.zoom;
         state.baseHandScale = handScale;
+      }
+
+      // OK 手势：拍一张照存入本地相册。
+      // 这是瞬时动作，不接管手势通道，避免打断鼠标正在进行的操作。
+      if (kind === 'ok') {
+        if (shouldCaptureOnGesture(previous, kind)) {
+          void handleCapturePhoto();
+        }
+        return;
       }
 
       stage.activate('gesture');
@@ -340,7 +413,7 @@ export default function App() {
           break;
       }
     },
-    [switchScene]
+    [switchScene, handleCapturePhoto]
   );
 
   const { status, error } = useGesture({
@@ -387,6 +460,9 @@ export default function App() {
       onToggleFullscreen: () => toggleFullscreen(),
       onToggleUi: () => setUiVisible((visible) => !visible),
       onSavePreset: () => handleSavePreset(''),
+      onCapturePhoto: () => {
+        void handleCapturePhoto();
+      },
     });
     pointerRef.current = pointer;
 
@@ -408,7 +484,14 @@ export default function App() {
       rendererRef.current = null;
       pointerRef.current = null;
     };
-  }, [rebuildTargets, frameCamera, switchScene, toggleFullscreen, handleSavePreset]);
+  }, [
+    rebuildTargets,
+    frameCamera,
+    switchScene,
+    toggleFullscreen,
+    handleSavePreset,
+    handleCapturePhoto,
+  ]);
 
   // 渲染循环：把意图应用到渲染层
   useEffect(() => {
@@ -482,6 +565,16 @@ export default function App() {
     frameCamera(stage.sceneId, true);
   }, [uiVisible, frameCamera]);
 
+  // 本地相册：初始化照片存储并读回已保存的照片
+  useEffect(() => {
+    const store = createDefaultPhotoStore();
+    photoStoreRef.current = store;
+    void store.list().then(setPhotos);
+    return () => {
+      photoStoreRef.current = null;
+    };
+  }, []);
+
   // 配置持久化
   useEffect(() => {
     saveConfig(config);
@@ -527,6 +620,11 @@ export default function App() {
               presets={presets}
               onApplyPreset={handleApplyPreset}
               onDeletePreset={handleDeletePreset}
+              photos={photos}
+              onDownloadPhoto={handleDownloadPhoto}
+              onDeletePhoto={handleDeletePhoto}
+              photoAutoDownload={photoAutoDownload}
+              onPhotoAutoDownloadChange={handlePhotoAutoDownloadChange}
               onReplay={() => {
                 const stage = stageRef.current;
                 if (!stage) return;

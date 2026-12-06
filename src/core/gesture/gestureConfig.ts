@@ -8,6 +8,8 @@ export interface GestureConfig {
   thumbCurledThreshold: number;
   /** 判定握拳所需的最少弯曲手指数 */
   minCurledForFist: number;
+  /** 拇指与食指尖距离小于该值视为捏合（OK 手势） */
+  okPinchThreshold: number;
 }
 
 export const DEFAULT_GESTURE_CONFIG: GestureConfig = {
@@ -15,4 +17,5 @@ export const DEFAULT_GESTURE_CONFIG: GestureConfig = {
   extendedThreshold: 0.15,
   thumbCurledThreshold: 0.18,
   minCurledForFist: 3,
+  okPinchThreshold: 0.07,
 };

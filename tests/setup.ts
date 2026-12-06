@@ -19,6 +19,12 @@ const context2d = {
   }),
   fillText: () => undefined,
   clearRect: () => undefined,
+  save: () => undefined,
+  restore: () => undefined,
+  translate: () => undefined,
+  rotate: () => undefined,
+  scale: () => undefined,
+  drawImage: () => undefined,
   getImageData: (_x: number, _y: number, width: number, height: number) => ({
     data: new Uint8ClampedArray(width * height * 4),
     width,
@@ -32,3 +38,7 @@ HTMLCanvasElement.prototype.getContext = function getContext(
   if (contextId === '2d') return context2d;
   return null;
 } as unknown as HTMLCanvasElement['getContext'];
+
+HTMLCanvasElement.prototype.toDataURL = function toDataURL(): string {
+  return 'data:image/png;base64,TEST';
+};
