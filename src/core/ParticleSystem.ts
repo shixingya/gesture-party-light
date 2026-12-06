@@ -5,6 +5,7 @@ import {
   updateMorphParticles,
   type MorphParams,
 } from './physics';
+import { INNER_GLOW, SPARKLE_GAIN } from './renderParams';
 
 const particleVertexShader = `
   attribute float size;
@@ -46,10 +47,10 @@ const particleFragmentShader = `
     vec3 goldenBoost = vec3(1.0, 0.9, 0.6);
     vec3 colorBoost = mix(vColor, vColor * goldenBoost, isGold * 0.6);
 
-    vec3 sparkleColor = colorBoost * (1.0 + combinedTwinkle * 0.8);
+    vec3 sparkleColor = colorBoost * (1.0 + combinedTwinkle * ${SPARKLE_GAIN.toFixed(3)});
 
     float innerGlow = 1.0 - smoothstep(0.0, 0.3, dist);
-    sparkleColor += vec3(1.0, 1.0, 1.0) * innerGlow * 0.3;
+    sparkleColor += vec3(1.0, 1.0, 1.0) * innerGlow * ${INNER_GLOW.toFixed(3)};
 
     alpha *= (0.8 + combinedTwinkle * 0.4);
 

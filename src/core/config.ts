@@ -1,4 +1,5 @@
 import type { AppConfig, Quality, SceneId } from '../types';
+import { PALETTES } from '../themes/palettes';
 
 export const CONFIG_STORAGE_KEY = 'gpl.config.v1';
 
@@ -13,7 +14,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   subtitleOverride: '',
   showSubtitle: true,
   fontScale: 1,
-  paletteId: 'default',
+  paletteId: 'twelveGods',
   customPalette: null,
   bloomStrength: 1,
   quality: 'medium',
@@ -25,6 +26,13 @@ function isSceneId(value: unknown): value is SceneId {
 
 function isQuality(value: unknown): value is Quality {
   return typeof value === 'string' && (QUALITIES as string[]).includes(value);
+}
+
+function isPaletteId(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    PALETTES.some((palette) => palette.id === value)
+  );
 }
 
 /** 把任意输入清洗为合法配置：未知字段丢弃，非法字段回落默认值 */
@@ -42,7 +50,9 @@ export function sanitizeConfig(raw: unknown): AppConfig {
     subtitleOverride: str(source.subtitleOverride, DEFAULT_CONFIG.subtitleOverride),
     showSubtitle: bool(source.showSubtitle, DEFAULT_CONFIG.showSubtitle),
     fontScale: num(source.fontScale, DEFAULT_CONFIG.fontScale),
-    paletteId: str(source.paletteId, DEFAULT_CONFIG.paletteId),
+    paletteId: isPaletteId(source.paletteId)
+      ? source.paletteId
+      : DEFAULT_CONFIG.paletteId,
     customPalette: typeof source.customPalette === 'string' ? source.customPalette : null,
     bloomStrength: num(source.bloomStrength, DEFAULT_CONFIG.bloomStrength),
     quality: isQuality(source.quality) ? source.quality : DEFAULT_CONFIG.quality,

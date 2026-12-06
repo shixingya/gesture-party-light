@@ -6,6 +6,7 @@ import {
   sanitizeConfig,
   saveConfig,
 } from '../src/core/config';
+import { PALETTES } from '../src/themes/palettes';
 
 function createMemoryStorage(): Storage {
   const map = new Map<string, string>();
@@ -47,6 +48,23 @@ describe('sanitizeConfig', () => {
   it('rejects a non-object input', () => {
     expect(sanitizeConfig('nope')).toEqual(DEFAULT_CONFIG);
     expect(sanitizeConfig(null)).toEqual(DEFAULT_CONFIG);
+  });
+
+  it('默认调色板必须是真实存在的色板 id', () => {
+    expect(PALETTES.map((palette) => palette.id)).toContain(DEFAULT_CONFIG.paletteId);
+  });
+
+  it('未知的调色板 id 回落到默认色板', () => {
+    expect(sanitizeConfig({ paletteId: 'default' }).paletteId).toBe(
+      DEFAULT_CONFIG.paletteId
+    );
+    expect(sanitizeConfig({ paletteId: 'nope' }).paletteId).toBe(
+      DEFAULT_CONFIG.paletteId
+    );
+  });
+
+  it('保留合法的调色板 id', () => {
+    expect(sanitizeConfig({ paletteId: 'wedding' }).paletteId).toBe('wedding');
   });
 });
 

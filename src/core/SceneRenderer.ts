@@ -5,6 +5,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { gsap } from 'gsap';
 import type { Vec3 } from '../types';
 import { ParticleSystem } from './ParticleSystem';
+import { computeBloomSettings } from './renderParams';
 
 export interface Bounds {
   min: Vec3;
@@ -114,11 +115,12 @@ export class SceneRenderer {
 
       const composer = new EffectComposer(renderer);
       composer.addPass(new RenderPass(this.scene, this.camera));
+      const bloom = computeBloomSettings(this.bloomStrength);
       const bloomPass = new UnrealBloomPass(
         new THREE.Vector2(1, 1),
-        this.bloomStrength,
-        0.5,
-        0.7
+        bloom.strength,
+        bloom.radius,
+        bloom.threshold
       );
       composer.addPass(bloomPass);
       this.composer = composer;
@@ -165,7 +167,10 @@ export class SceneRenderer {
   setBloomStrength(value: number): void {
     this.bloomStrength = value;
     if (this.bloomPass) {
-      this.bloomPass.strength = value;
+      const bloom = computeBloomSettings(value);
+      this.bloomPass.strength = bloom.strength;
+      this.bloomPass.radius = bloom.radius;
+      this.bloomPass.threshold = bloom.threshold;
     }
   }
 
