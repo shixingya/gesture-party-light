@@ -24,7 +24,7 @@ export const UI_COPY = {
   myPresets: '我的预设',
   presetName: '预设名称',
   photos: '本地相册',
-  photoAutoDownload: '拍照同时下载到本机',
+  photoAutoDownload: '键盘拍照时同时下载到本机',
   applyPreset: '套用',
   deletePreset: '删除',
   gestureOn: '手势：开',

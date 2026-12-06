@@ -40,7 +40,7 @@ function pad(value: number): string {
   return String(value).padStart(2, '0');
 }
 
-/** 下载文件名：星愿灯牌-YYYYMMDD-HHmmss.png（按本地时间） */
+/** 下载文件名：星愿灯牌-YYYYMMDD-HHmmss.<扩展名>（按本地时间） */
 export function photoFileName(photo: PhotoRecord): string {
   const date = new Date(photo.createdAt);
   const day = `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(
@@ -49,7 +49,15 @@ export function photoFileName(photo: PhotoRecord): string {
   const time = `${pad(date.getHours())}${pad(date.getMinutes())}${pad(
     date.getSeconds()
   )}`;
-  return `星愿灯牌-${day}-${time}.png`;
+  return `星愿灯牌-${day}-${time}.${photoExtension(photo.dataUrl)}`;
+}
+
+/** 从图片数据 URL 推断文件扩展名 */
+function photoExtension(dataUrl: string): string {
+  const match = /^data:image\/([a-z0-9+]+)/i.exec(dataUrl);
+  const type = (match?.[1] ?? 'png').toLowerCase();
+  if (type === 'jpeg') return 'jpg';
+  return type;
 }
 
 /**

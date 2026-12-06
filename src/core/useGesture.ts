@@ -29,6 +29,11 @@ export interface UseGestureResult {
 const WASM_PATH = `${import.meta.env.BASE_URL}wasm`;
 const MODEL_PATH = `${import.meta.env.BASE_URL}models/hand_landmarker.task`;
 
+/** 没有检测到手时上报的空关键点 */
+function emptyLandmarks(): HandLandmarks {
+  return new Array(21).fill(null).map(() => ({ x: 0, y: 0, z: 0 }));
+}
+
 /**
  * MediaPipe 手势识别适配层。
  *
@@ -115,6 +120,10 @@ export function useGesture({
                 classifyGesture(landmarks as HandLandmarks, config),
                 landmarks as HandLandmarks
               );
+            } else {
+              // 手离开画面：上报 none，让上层复位手势状态
+              // （否则再次捏出 OK 手势时会被当成「一直是 OK」，不再拍照）
+              onGestureRef.current('none', emptyLandmarks());
             }
           }
           frame = requestAnimationFrame(loop);

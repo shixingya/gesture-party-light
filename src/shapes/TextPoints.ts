@@ -10,6 +10,10 @@ const MAX_CANVAS_WIDTH = 4096;
 const DEFAULT_FONT_SIZE = 240;
 const DEFAULT_MAX_WIDTH = 18;
 const MIN_FONT_SIZE = 100;
+/** 标题最多折成两行（规格 §5.4） */
+const MAX_TEXT_LINES = 2;
+/** 折成两行时允许进一步缩到的字号，保证文字不被画布裁掉 */
+const MIN_FONT_SIZE_TWO_LINES = 60;
 
 export interface TextSampleOptions {
   fontSize?: number;
@@ -100,7 +104,31 @@ export function sampleTextPoints(
   }
 
   // 缩到最小字号仍超宽时拆成多行，保证文字完整可见
-  const lines = wrapText(context, content, fontSize, fontFamily);
+  let lines = wrapText(
+    context,
+    content,
+    fontSize,
+    fontFamily,
+    MAX_CANVAS_WIDTH,
+    MAX_TEXT_LINES
+  );
+  // 两行仍放不下时继续缩小字号，否则文字会被画布边界裁掉
+  while (
+    lines.length >= MAX_TEXT_LINES &&
+    measureTextWidth(context, lines[lines.length - 1], fontSize, fontFamily) >
+      MAX_CANVAS_WIDTH &&
+    fontSize > MIN_FONT_SIZE_TWO_LINES
+  ) {
+    fontSize = Math.max(MIN_FONT_SIZE_TWO_LINES, fontSize - 10);
+    lines = wrapText(
+      context,
+      content,
+      fontSize,
+      fontFamily,
+      MAX_CANVAS_WIDTH,
+      MAX_TEXT_LINES
+    );
+  }
   let widest = 0;
   for (const line of lines) {
     widest = Math.max(widest, measureTextWidth(context, line, fontSize, fontFamily));
@@ -177,13 +205,15 @@ function measureTextWidth(
  * 按画布宽度折行（逐字测量，适用于没有空格的中日韩文字）。
  *
  * 每行宽度不超过 maxWidthPx；单个字符超宽时也独占一行。
+ * 超过 maxLines 行时，多出的文字全部并入最后一行（内容不丢）。
  */
 function wrapText(
   context: CanvasRenderingContext2D,
   text: string,
   fontSize: number,
   fontFamily: string,
-  maxWidthPx: number = MAX_CANVAS_WIDTH
+  maxWidthPx: number = MAX_CANVAS_WIDTH,
+  maxLines: number = MAX_TEXT_LINES
 ): string[] {
   applyTextStyle(context, fontSize, fontFamily);
   const lines: string[] = [];
@@ -192,6 +222,11 @@ function wrapText(
   for (const char of text) {
     const candidate = current + char;
     if (current && context.measureText(candidate).width > maxWidthPx) {
+      if (lines.length + 1 >= maxLines) {
+        // 已经是最后一行：剩下的文字全部并入这一行
+        current = candidate;
+        continue;
+      }
       lines.push(current);
       current = char;
     } else {

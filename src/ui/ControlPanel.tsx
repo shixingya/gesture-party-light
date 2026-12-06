@@ -133,6 +133,7 @@ export function ControlPanel(props: ControlPanelProps) {
         <input
           id="gpl-name1"
           className={fieldClass}
+          maxLength={12}
           value={config.name1}
           placeholder={defaults.name1}
           onChange={(event) => onChange({ name1: event.target.value })}
@@ -146,6 +147,7 @@ export function ControlPanel(props: ControlPanelProps) {
             <input
               id="gpl-name2"
               className={fieldClass}
+              maxLength={12}
               value={config.name2}
               placeholder={defaults.name2}
               onChange={(event) => onChange({ name2: event.target.value })}
@@ -159,6 +161,7 @@ export function ControlPanel(props: ControlPanelProps) {
         <input
           id="gpl-title"
           className={fieldClass}
+          maxLength={24}
           value={config.titleOverride}
           placeholder={defaultTitle}
           onChange={(event) => onChange({ titleOverride: event.target.value })}
@@ -170,6 +173,7 @@ export function ControlPanel(props: ControlPanelProps) {
         <input
           id="gpl-subtitle"
           className={fieldClass}
+          maxLength={32}
           value={config.subtitleOverride}
           placeholder={defaultSubtitle}
           onChange={(event) => onChange({ subtitleOverride: event.target.value })}

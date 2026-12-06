@@ -167,6 +167,16 @@ describe('超长文案', () => {
     expect(lines.length).toBeGreaterThan(1);
     expect(lines.join('')).toBe(text);
   });
+
+  it('最多折成两行，多出的文字并入最后一行', () => {
+    const { canvas, lines } = createFontAwareCanvas();
+    const text = '祝'.repeat(120);
+
+    sampleTextPoints(text, { budget: 500, canvas, fontSize: 240, maxWidth: 18 });
+
+    expect(lines.length).toBe(2);
+    expect(lines.join('')).toBe(text);
+  });
 });
 
 describe('sampleTextPoints', () => {

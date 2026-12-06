@@ -50,4 +50,11 @@ describe('手势错误文案', () => {
     const message = '当前页面不是安全上下文（http），浏览器已禁用摄像头；请用 https 访问';
     expect(describeGestureError(new Error(message))).toBe(message);
   });
+
+  it('与摄像头无关的 TypeError 保留原始描述，便于排查', () => {
+    const error = new TypeError(
+      "Cannot read properties of undefined (reading 'foo')"
+    );
+    expect(describeGestureError(error)).toBe(error.message);
+  });
 });

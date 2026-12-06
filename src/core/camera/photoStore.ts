@@ -27,7 +27,7 @@ export interface PhotoStore {
 }
 
 /** 默认最多保留的照片张数，避免占满本地存储 */
-export const DEFAULT_PHOTO_LIMIT = 60;
+export const DEFAULT_PHOTO_LIMIT = 30;
 
 function sortByTime(photos: PhotoRecord[]): PhotoRecord[] {
   return [...photos].sort((a, b) => a.createdAt - b.createdAt);
@@ -146,8 +146,13 @@ export function createIndexedDbPhotoStore(
   return {
     async list(): Promise<PhotoRecord[]> {
       const items = await run<PhotoRecord[]>('readonly', (store) => store.getAll());
-      if (!items) return fallback.list();
-      return sortByTime(items);
+      // 写库失败时照片会降级存进内存，两边合并才能看到全部照片
+      const memory = await fallback.list();
+      if (!items) return memory;
+      const byId = new Map<string, PhotoRecord>();
+      for (const item of memory) byId.set(item.id, item);
+      for (const item of items) byId.set(item.id, item);
+      return sortByTime([...byId.values()]);
     },
     async add(photo: PhotoRecord): Promise<void> {
       const key = await run<IDBValidKey>('readwrite', (store) => store.put(photo));
@@ -158,12 +163,13 @@ export function createIndexedDbPhotoStore(
       await trim();
     },
     async remove(id: string): Promise<void> {
-      const key = await run<undefined>('readwrite', (store) => store.delete(id));
-      if (key === null) await fallback.remove(id);
+      await run<undefined>('readwrite', (store) => store.delete(id));
+      // 内存副本也要清掉，否则删除后照片又冒出来
+      await fallback.remove(id);
     },
     async clear(): Promise<void> {
-      const result = await run<undefined>('readwrite', (store) => store.clear());
-      if (result === null) await fallback.clear();
+      await run<undefined>('readwrite', (store) => store.clear());
+      await fallback.clear();
     },
   };
 }

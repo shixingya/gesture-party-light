@@ -25,20 +25,28 @@ export interface ViewportSafeArea {
   safeRightPx: number;
 }
 
+/** 一次取景的结果：相机距离与水平偏移 */
+export interface CameraFraming {
+  /** 相机到场景中心的距离（世界单位） */
+  distance: number;
+  /** 相机的水平偏移（世界单位，负值表示向左），把灯牌对准可用区中心 */
+  offsetX: number;
+}
+
 /**
- * 由场景包围盒计算相机距离：取垂直与水平方向所需距离的较大者。
+ * 由场景包围盒计算取景：距离与水平偏移。
  *
- * @param bounds 场景包围盒
- * @param fovDeg 相机垂直视场角（度）
- * @param aspect 视口宽高比
- * @param safe 视口安全区：右侧被面板占用时相机额外后退，避免灯牌被面板遮挡
+ * 右侧被面板占用时，灯牌不应该被面板挡住，但也不该为此把相机退到很远
+ * （窄屏上会缩成一个小点）。这里的做法是：
+ * 1. 按可用区宽度（视口宽度减去面板宽度）略微后退，保证灯牌完整可见；
+ * 2. 同时把相机向左偏移，让灯牌落在可用区中心。
  */
-export function computeCameraDistance(
+export function computeCameraFraming(
   bounds: Bounds,
   fovDeg: number,
   aspect: number,
   safe: ViewportSafeArea = { viewportWidthPx: 0, safeRightPx: 0 }
-): number {
+): CameraFraming {
   const height = Math.abs(bounds.max.y - bounds.min.y);
   const width = Math.abs(bounds.max.x - bounds.min.x);
   const safeAspect = Math.max(aspect, 0.0001);
@@ -48,10 +56,13 @@ export function computeCameraDistance(
   const distH = width / 2 / Math.tan(hFov / 2);
   let distance = Math.max(distV, distH);
 
-  // 右侧被 UI 占用时，可用区在视口内左右各偏移一半，场景必须退让到可用区内
-  if (safe.safeRightPx > 0 && safe.viewportWidthPx > 0) {
-    const ratio = Math.min(0.4, safe.safeRightPx / safe.viewportWidthPx);
-    const usable = 1 - ratio * 2;
+  // 右侧被 UI 占用时，可用区变窄：相机按可用区比例后退
+  const ratio =
+    safe.safeRightPx > 0 && safe.viewportWidthPx > 0
+      ? Math.min(0.5, safe.safeRightPx / safe.viewportWidthPx)
+      : 0;
+  const usable = 1 - ratio;
+  if (ratio > 0) {
     const visibleWidth = 2 * Math.tan(hFov / 2) * distance;
     const required = width / usable;
     if (visibleWidth < required) {
@@ -59,7 +70,28 @@ export function computeCameraDistance(
     }
   }
 
-  return distance * CAMERA_PADDING;
+  distance *= CAMERA_PADDING;
+
+  // 灯牌对准可用区中心：视口中心向左偏移半个面板宽度
+  const visibleWidth = 2 * Math.tan(hFov / 2) * distance;
+  const offsetX = 0 - (ratio * visibleWidth) / 2;
+
+  return { distance, offsetX };
+}
+
+/**
+ * 由场景包围盒计算相机距离：取垂直与水平方向所需距离的较大者。
+ *
+ * @param bounds 场景包围盒
+ * @param fovDeg 相机垂直视场角（度）
+ * @param aspect 视口宽高比
+ */
+export function computeCameraDistance(
+  bounds: Bounds,
+  fovDeg: number,
+  aspect: number
+): number {
+  return computeCameraFraming(bounds, fovDeg, aspect).distance;
 }
 
 /**
@@ -195,7 +227,10 @@ export class SceneRenderer {
   /** 设置渲染器像素比上限（质量档位变化时调用） */
   setPixelRatioCap(cap: number): void {
     this.pixelRatioCap = cap;
-    this.renderer?.setPixelRatio(Math.min(window.devicePixelRatio || 1, cap));
+    const ratio = Math.min(window.devicePixelRatio || 1, cap);
+    this.renderer?.setPixelRatio(ratio);
+    // 后处理链有自己的像素比，不同步的话辉光会按旧分辨率计算
+    this.composer?.setPixelRatio(ratio);
   }
 
   setBloomStrength(value: number): void {
@@ -213,8 +248,10 @@ export class SceneRenderer {
     const height = this.container.clientHeight || window.innerHeight || 1;
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
-    this.renderer?.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.pixelRatioCap));
+    const ratio = Math.min(window.devicePixelRatio || 1, this.pixelRatioCap);
+    this.renderer?.setPixelRatio(ratio);
     this.renderer?.setSize(width, height);
+    this.composer?.setPixelRatio(ratio);
     this.composer?.setSize(width, height);
     this.bloomPass?.setSize(width, height);
   }

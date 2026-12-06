@@ -57,9 +57,13 @@ export function describeGestureError(error: unknown): string {
     );
   }
 
-  // 非安全上下文下访问 navigator.mediaDevices 会抛 TypeError，英文原文不适合直接展示
+  // 非安全上下文下访问 navigator.mediaDevices 会抛 TypeError，英文原文不适合直接展示。
+  // 只对这类媒体相关的 TypeError 降级，其它 TypeError 保留原描述，便于排查。
   if (error instanceof TypeError) {
-    return FALLBACK_MESSAGE;
+    if (/mediaDevices|getUserMedia|permission|secure context/i.test(error.message)) {
+      return FALLBACK_MESSAGE;
+    }
+    return error.message || FALLBACK_MESSAGE;
   }
 
   if (error instanceof Error) {

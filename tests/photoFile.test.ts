@@ -44,6 +44,17 @@ describe('photoFileName', () => {
 
     expect(photoFileName(record(createdAt))).toBe('星愿灯牌-20261206-201530.png');
   });
+
+  it('后缀与图片格式一致', () => {
+    const createdAt = new Date(2026, 11, 6, 20, 15, 30).getTime();
+
+    expect(
+      photoFileName({
+        ...record(createdAt),
+        dataUrl: 'data:image/jpeg;base64,AAA',
+      })
+    ).toBe('星愿灯牌-20261206-201530.jpg');
+  });
 });
 
 describe('downloadPhoto', () => {

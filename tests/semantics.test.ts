@@ -36,7 +36,7 @@ function makeLandmarks(offsets: FingerOffsets): HandLandmarks {
   return landmarks;
 }
 
-/** OK 手势：拇指与食指捏合成圈，其余三指伸直 */
+/** OK 手势：拇指与食指捏合成圈，其余三指伸直（食指弯曲贴向拇指） */
 function makeOkLandmarks(pinchGap: number): HandLandmarks {
   const landmarks: Landmark[] = new Array(21).fill(null).map(() => ({
     x: 0.5,
@@ -48,12 +48,12 @@ function makeOkLandmarks(pinchGap: number): HandLandmarks {
   landmarks[LANDMARK_INDEX.palmBase] = { x: 0.5, y: PALM_Y, z: 0 };
   landmarks[LANDMARK_INDEX.thumbTip] = {
     x: 0.5 - pinchGap / 2,
-    y: PALM_Y - 0.2,
+    y: PALM_Y - 0.1,
     z: 0,
   };
   landmarks[LANDMARK_INDEX.indexTip] = {
     x: 0.5 + pinchGap / 2,
-    y: PALM_Y - 0.2,
+    y: PALM_Y - 0.1,
     z: 0,
   };
   landmarks[LANDMARK_INDEX.middleTip] = { x: 0.5, y: PALM_Y - 0.3, z: 0 };
@@ -61,6 +61,37 @@ function makeOkLandmarks(pinchGap: number): HandLandmarks {
   landmarks[LANDMARK_INDEX.pinkyTip] = { x: 0.5, y: PALM_Y - 0.3, z: 0 };
 
   return landmarks;
+}
+
+/** 拇指贴在食指旁、食指伸直：与 OK 手势形似，但不是 OK */
+function makeThumbAlongIndexLandmarks(): HandLandmarks {
+  const landmarks: Landmark[] = new Array(21).fill(null).map(() => ({
+    x: 0.5,
+    y: PALM_Y,
+    z: 0,
+  }));
+
+  landmarks[LANDMARK_INDEX.wrist] = { x: 0.5, y: PALM_Y + 0.2, z: 0 };
+  landmarks[LANDMARK_INDEX.palmBase] = { x: 0.5, y: PALM_Y, z: 0 };
+  landmarks[LANDMARK_INDEX.thumbTip] = { x: 0.48, y: PALM_Y - 0.25, z: 0 };
+  landmarks[LANDMARK_INDEX.indexTip] = { x: 0.5, y: PALM_Y - 0.3, z: 0 };
+  landmarks[LANDMARK_INDEX.middleTip] = { x: 0.5, y: PALM_Y - 0.3, z: 0 };
+  landmarks[LANDMARK_INDEX.ringTip] = { x: 0.5, y: PALM_Y - 0.3, z: 0 };
+  landmarks[LANDMARK_INDEX.pinkyTip] = { x: 0.5, y: PALM_Y - 0.3, z: 0 };
+
+  return landmarks;
+}
+
+/** 把整只手等比缩小：模拟手离摄像头更远 */
+function scaleLandmarks(
+  landmarks: HandLandmarks,
+  factor: number
+): HandLandmarks {
+  return landmarks.map((point) => ({
+    x: 0.5 + (point.x - 0.5) * factor,
+    y: PALM_Y + (point.y - PALM_Y) * factor,
+    z: point.z,
+  }));
 }
 
 const CURLLED = 0.05;
@@ -202,5 +233,63 @@ describe('OK 手势', () => {
     });
 
     expect(classifyGesture(landmarks, DEFAULT_GESTURE_CONFIG)).toBe('fist');
+  });
+
+  it('拇指贴在食指旁、食指伸直时不识别为 OK', () => {
+    const landmarks = makeThumbAlongIndexLandmarks();
+
+    expect(classifyGesture(landmarks, DEFAULT_GESTURE_CONFIG)).not.toBe('ok');
+  });
+});
+
+describe('判定与手的远近无关', () => {
+  it('手远四倍时 OK 手势仍被识别', () => {
+    const landmarks = scaleLandmarks(makeOkLandmarks(0.01), 0.25);
+
+    expect(classifyGesture(landmarks, DEFAULT_GESTURE_CONFIG)).toBe('ok');
+  });
+
+  it('手远四倍时伸四指仍是伸四指，不会变成其它手势', () => {
+    const near = makeLandmarks({
+      thumb: CURLLED,
+      index: EXTENDED,
+      middle: EXTENDED,
+      ring: EXTENDED,
+      pinky: EXTENDED,
+    });
+    const far = scaleLandmarks(near, 0.25);
+
+    expect(classifyGesture(near, DEFAULT_GESTURE_CONFIG)).toBe('four');
+    expect(classifyGesture(far, DEFAULT_GESTURE_CONFIG)).toBe('four');
+  });
+
+  it('手远四倍时伸四指不会被误判为 OK', () => {
+    const far = scaleLandmarks(
+      makeLandmarks({
+        thumb: CURLLED,
+        index: EXTENDED,
+        middle: EXTENDED,
+        ring: EXTENDED,
+        pinky: EXTENDED,
+      }),
+      0.25
+    );
+
+    expect(classifyGesture(far, DEFAULT_GESTURE_CONFIG)).not.toBe('ok');
+  });
+
+  it('手远四倍时握拳仍是握拳', () => {
+    const far = scaleLandmarks(
+      makeLandmarks({
+        thumb: CURLLED,
+        index: CURLLED,
+        middle: CURLLED,
+        ring: CURLLED,
+        pinky: CURLLED,
+      }),
+      0.25
+    );
+
+    expect(classifyGesture(far, DEFAULT_GESTURE_CONFIG)).toBe('fist');
   });
 });

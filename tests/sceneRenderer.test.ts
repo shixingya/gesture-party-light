@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   computeCameraDistance,
+  computeCameraFraming,
   isWebGLAvailable,
   SceneRenderer,
 } from '../src/core/SceneRenderer';
@@ -52,6 +53,72 @@ describe('computeCameraDistance', () => {
   });
 });
 
+describe('computeCameraFraming', () => {
+  const bounds = makeBounds(-10, 10, -10, 10);
+
+  it('没有面板占用时不做水平偏移', () => {
+    const framing = computeCameraFraming(bounds, 60, 16 / 9, {
+      viewportWidthPx: 1600,
+      safeRightPx: 0,
+    });
+
+    expect(framing.offsetX).toBe(0);
+  });
+
+  it('右侧被面板占用时相机向左偏移，把灯牌对准可用区中心', () => {
+    const framing = computeCameraFraming(bounds, 60, 16 / 9, {
+      viewportWidthPx: 1600,
+      safeRightPx: 288,
+    });
+
+    expect(framing.offsetX).toBeLessThan(0);
+  });
+
+  it('面板越宽，偏移越多', () => {
+    const narrow = computeCameraFraming(bounds, 60, 16 / 9, {
+      viewportWidthPx: 1600,
+      safeRightPx: 288,
+    });
+    const wide = computeCameraFraming(bounds, 60, 16 / 9, {
+      viewportWidthPx: 1600,
+      safeRightPx: 500,
+    });
+
+    expect(Math.abs(wide.offsetX)).toBeGreaterThan(Math.abs(narrow.offsetX));
+  });
+
+  it('窄屏时不会把灯牌缩得过小（相机最多后退一倍）', () => {
+    const full = computeCameraFraming(bounds, 60, 1, {
+      viewportWidthPx: 400,
+      safeRightPx: 0,
+    });
+    const narrow = computeCameraFraming(bounds, 60, 1, {
+      viewportWidthPx: 400,
+      safeRightPx: 288,
+    });
+
+    expect(narrow.distance).toBeLessThan(full.distance * 2.01);
+  });
+
+  it('灯牌始终完整落在可用区内', () => {
+    const viewportWidthPx = 1200;
+    const safeRightPx = 300;
+    const framing = computeCameraFraming(bounds, 60, 16 / 9, {
+      viewportWidthPx,
+      safeRightPx,
+    });
+
+    // 视口在当前取景下的世界宽度
+    const vFov = (60 * Math.PI) / 180;
+    const hFov = 2 * Math.atan(Math.tan(vFov / 2) * (16 / 9));
+    const visibleWidth = 2 * Math.tan(hFov / 2) * framing.distance;
+    // 可用区（去掉面板后）的世界宽度
+    const usableWidth = visibleWidth * (1 - safeRightPx / viewportWidthPx);
+
+    expect(usableWidth / 2).toBeGreaterThan(10);
+  });
+});
+
 describe('SceneRenderer', () => {
   it('detects that WebGL is unavailable in this environment', () => {
     expect(isWebGLAvailable()).toBe(false);
@@ -91,6 +158,13 @@ describe('SceneRenderer', () => {
     const renderer = new SceneRenderer(makeContainer());
     renderer.setBloomStrength(2);
     expect(renderer.bloomStrength).toBe(2);
+    renderer.dispose();
+  });
+
+  it('updates the pixel ratio cap without throwing', () => {
+    const renderer = new SceneRenderer(makeContainer());
+    renderer.setPixelRatioCap(1);
+    expect(renderer.pixelRatioCap).toBe(1);
     renderer.dispose();
   });
 

@@ -150,7 +150,19 @@ describe('ControlPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: '下载 本地照片 1' }));
     expect(props.onDownloadPhoto).toHaveBeenCalledWith(samplePhoto);
 
-    fireEvent.click(screen.getByLabelText('拍照同时下载到本机'));
+    fireEvent.click(screen.getByLabelText('键盘拍照时同时下载到本机'));
     expect(props.onPhotoAutoDownloadChange).toHaveBeenCalledWith(false);
+  });
+
+  it('文案输入框有长度上限，避免超长文案把灯牌撑变形', () => {
+    renderPanel();
+
+    const title = screen.getByLabelText('主标题文案') as HTMLInputElement;
+    const subtitle = screen.getByLabelText('副标题文案') as HTMLInputElement;
+    const name = screen.getByLabelText('姓名1') as HTMLInputElement;
+
+    expect(title.maxLength).toBeGreaterThan(0);
+    expect(subtitle.maxLength).toBeGreaterThan(0);
+    expect(name.maxLength).toBeGreaterThan(0);
   });
 });

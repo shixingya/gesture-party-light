@@ -10,7 +10,7 @@ import {
 } from './core/presets';
 import { PARTICLE_CAPACITY, QUALITY_PRESETS } from './core/quality';
 import { Stage } from './core/Stage';
-import { SceneRenderer, computeCameraDistance } from './core/SceneRenderer';
+import { SceneRenderer, computeCameraFraming } from './core/SceneRenderer';
 import { Effects } from './core/Effects';
 import { EffectController } from './core/EffectController';
 import { createPointerController, type PointerBinding } from './core/useMouse';
@@ -87,7 +87,7 @@ export default function App() {
   const pointerRef = useRef<PointerBinding | null>(null);
   const effectsRef = useRef<Effects | null>(null);
   const effectControllerRef = useRef<EffectController | null>(null);
-  const cameraRef = useRef({ distance: 60, centerY: 0 });
+  const cameraRef = useRef({ distance: 60, centerY: 0, offsetX: 0 });
   const photoStoreRef = useRef<PhotoStore | null>(null);
   const gestureRef = useRef<GestureState>({
     kind: 'none',
@@ -195,7 +195,12 @@ export default function App() {
     });
   }, []);
 
-  /** 依据场景包围盒自动取景（右侧面板占位时相机后退，避免灯牌被遮） */
+  /**
+   * 依据场景包围盒自动取景。
+   *
+   * 右侧面板会占用一部分屏幕：相机按可用区宽度略微后退，
+   * 同时向左偏移，让灯牌落在可用区中心（而不是被面板挡住或缩成小点）。
+   */
   const frameCamera = useCallback((id: SceneId, animate: boolean): void => {
     const renderer = rendererRef.current;
     if (!renderer) return;
@@ -203,7 +208,7 @@ export default function App() {
     const safeRightPx = uiVisibleRef.current
       ? panelRef.current?.offsetWidth || DEFAULT_PANEL_WIDTH
       : 0;
-    const distance = computeCameraDistance(
+    const framing = computeCameraFraming(
       bounds,
       renderer.camera.fov,
       renderer.camera.aspect,
@@ -215,12 +220,14 @@ export default function App() {
     cameraRef.current.centerY = (bounds.min.y + bounds.max.y) / 2;
     if (animate) {
       gsap.to(cameraRef.current, {
-        distance,
+        distance: framing.distance,
+        offsetX: framing.offsetX,
         duration: 0.8,
         ease: 'power2.out',
       });
     } else {
-      cameraRef.current.distance = distance;
+      cameraRef.current.distance = framing.distance;
+      cameraRef.current.offsetX = framing.offsetX;
     }
   }, []);
 
@@ -287,26 +294,45 @@ export default function App() {
     [switchScene]
   );
 
-  /** 拍一张当前摄像头画面，存入本地相册（并按偏好下载到本机） */
-  const handleCapturePhoto = useCallback(async (): Promise<void> => {
-    const video = videoRef.current;
-    const store = photoStoreRef.current;
-    if (!video || !store) return;
+  /**
+   * 拍一张当前摄像头画面，存入本地相册。
+   *
+   * autoDownload 表示这次拍照是否允许同时下载到本机：
+   * 键盘拍照有用户点击，浏览器允许下载；手势拍照没有用户激活，
+   * 自动下载会被浏览器拦截，所以手势路径传 false，只存入应用内相册。
+   */
+  const handleCapturePhoto = useCallback(
+    async (autoDownload: boolean): Promise<void> => {
+      const video = videoRef.current;
+      const store = photoStoreRef.current;
+      if (!video || !store) return;
 
-    const shot = capturePhoto(video);
-    if (!shot) {
-      setNotice('摄像头还没准备好，稍后再拍');
-      return;
-    }
+      try {
+        const shot = capturePhoto(video);
+        if (!shot) {
+          setNotice('摄像头还没准备好，稍后再拍');
+          return;
+        }
 
-    const photo = createPhotoRecord(shot, Date.now());
-    await store.add(photo);
-    setPhotos(await store.list());
-    if (photoAutoDownloadRef.current) {
-      downloadPhoto(photo);
-    }
-    setNotice('已拍照，存入本地相册');
-  }, []);
+        const photo = createPhotoRecord(shot, Date.now());
+        await store.add(photo);
+        setPhotos(await store.list());
+
+        const downloaded = autoDownload && photoAutoDownloadRef.current;
+        if (downloaded) {
+          downloadPhoto(photo);
+        }
+        setNotice(
+          downloaded
+            ? '已拍照，存入本地相册并下载到本机'
+            : '已拍照，存入本地相册'
+        );
+      } catch {
+        setNotice('拍照失败，请稍后重试');
+      }
+    },
+    []
+  );
 
   /** 删除一张本地照片 */
   const handleDeletePhoto = useCallback(async (id: string): Promise<void> => {
@@ -335,6 +361,15 @@ export default function App() {
       if (!stage) return;
 
       const state = gestureRef.current;
+
+      // 手离开画面：复位手势状态。
+      // 不接管通道也不写意图，鼠标操作保持可用；
+      // 复位后再次捏出 OK 手势会被当成「新的开始」，能再次拍照。
+      if (kind === 'none') {
+        state.kind = 'none';
+        return;
+      }
+
       const palm = lm[LANDMARK_INDEX.palmBase];
       const wrist = lm[LANDMARK_INDEX.wrist];
       const handScale = Math.max(
@@ -355,7 +390,8 @@ export default function App() {
       // 这是瞬时动作，不接管手势通道，避免打断鼠标正在进行的操作。
       if (kind === 'ok') {
         if (shouldCaptureOnGesture(previous, kind)) {
-          void handleCapturePhoto();
+          // 手势拍照不自动下载：浏览器会拦截没有用户激活的下载
+          void handleCapturePhoto(false);
         }
         return;
       }
@@ -461,7 +497,8 @@ export default function App() {
       onToggleUi: () => setUiVisible((visible) => !visible),
       onSavePreset: () => handleSavePreset(''),
       onCapturePhoto: () => {
-        void handleCapturePhoto();
+        // 键盘拍照有用户激活，可以同时下载到本机
+        void handleCapturePhoto(true);
       },
     });
     pointerRef.current = pointer;
@@ -470,11 +507,23 @@ export default function App() {
     frameCamera(configRef.current.sceneId, false);
     renderer.setCameraForBounds(getScene(configRef.current.sceneId).bounds, false);
 
-    const onResize = (): void => renderer.resize();
+    let resizeTimer = 0;
+    const onResize = (): void => {
+      renderer.resize();
+      // 视口变化后重新取景：否则灯牌可能被裁掉或缩得过小
+      window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(() => {
+        const current = stageRef.current;
+        if (current) frameCamera(current.sceneId, false);
+      }, 150);
+    };
     window.addEventListener('resize', onResize);
+    window.addEventListener('orientationchange', onResize);
 
     return () => {
+      window.clearTimeout(resizeTimer);
       window.removeEventListener('resize', onResize);
+      window.removeEventListener('orientationchange', onResize);
       pointer.dispose();
       effects.dispose();
       effectsRef.current = null;
@@ -513,11 +562,15 @@ export default function App() {
 
       renderer.lightGroup.rotation.set(intent.rotation.x, intent.rotation.y, 0);
       renderer.camera.position.set(
-        intent.pan.x,
+        intent.pan.x + camera.offsetX,
         camera.centerY + intent.pan.y,
         camera.distance / intent.zoom
       );
-      renderer.camera.lookAt(intent.pan.x, camera.centerY + intent.pan.y, 0);
+      renderer.camera.lookAt(
+        intent.pan.x + camera.offsetX,
+        camera.centerY + intent.pan.y,
+        0
+      );
       renderer.particles.update(dt, intent.morphStrength, Math.random);
       effectControllerRef.current?.update(dt);
       renderer.render();

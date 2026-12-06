@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { SceneRenderer, computeCameraDistance } from '../src/core/SceneRenderer';
+import { SceneRenderer, computeCameraFraming } from '../src/core/SceneRenderer';
 
 function makeContainer(): HTMLElement {
   const element = document.createElement('div');
@@ -47,33 +47,37 @@ describe('相机安全区', () => {
   const bounds = { min: { x: -16, y: -10, z: 0 }, max: { x: 16, y: 10, z: 0 } };
 
   it('右侧被面板占用时相机后退，标题不被面板遮挡', () => {
-    const withoutPanel = computeCameraDistance(bounds, 60, 1920 / 1080, {
+    const withoutPanel = computeCameraFraming(bounds, 60, 1920 / 1080, {
       viewportWidthPx: 1920,
       safeRightPx: 0,
     });
-    const withPanel = computeCameraDistance(bounds, 60, 1920 / 1080, {
+    const withPanel = computeCameraFraming(bounds, 60, 1920 / 1080, {
       viewportWidthPx: 1920,
       safeRightPx: 288,
     });
 
-    expect(withPanel).toBeGreaterThan(withoutPanel);
+    expect(withPanel.distance).toBeGreaterThan(withoutPanel.distance);
   });
 
   it('窄视口下扣除面板占位后场景仍完整可见', () => {
     const aspect = 540 / 960;
     const viewportWidthPx = 540;
     const safeRightPx = 288;
-    const distance = computeCameraDistance(bounds, 60, aspect, {
+    const framing = computeCameraFraming(bounds, 60, aspect, {
       viewportWidthPx,
       safeRightPx,
     });
 
-    const visibleWidth = Math.tan((60 * Math.PI) / 360) * distance * aspect * 2;
-    const ratio = Math.min(0.4, safeRightPx / viewportWidthPx);
-    const usable = 1 - ratio * 2;
+    const visibleWidth = Math.tan((60 * Math.PI) / 360) * framing.distance * aspect * 2;
+    const ratio = Math.min(0.5, safeRightPx / viewportWidthPx);
+    const usable = 1 - ratio;
 
     expect(visibleWidth * usable).toBeGreaterThanOrEqual(
       bounds.max.x - bounds.min.x
     );
+    // 灯牌整体落在可用区（视口中心左侧）之内，不会被面板遮住
+    expect(
+      framing.offsetX + (bounds.max.x - bounds.min.x) / 2
+    ).toBeLessThanOrEqual(0);
   });
 });

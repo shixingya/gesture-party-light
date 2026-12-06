@@ -91,6 +91,27 @@ describe('IndexedDB 照片存储', () => {
     const list = await store.list();
     expect(list.map((item) => item.id)).toEqual(['b', 'c']);
   });
+
+  it('写入失败时照片仍能在相册里看到（降级到内存）', async () => {
+    const dbName = uniqueDbName();
+    // 预建一个 keyPath 不匹配的库：写入会失败，读取正常
+    await new Promise<void>((resolve) => {
+      const request = indexedDB.open(dbName, 1);
+      request.onupgradeneeded = () => {
+        request.result.createObjectStore('photos', { keyPath: 'nope' });
+      };
+      request.onsuccess = () => {
+        request.result.close();
+        resolve();
+      };
+    });
+
+    const store = createIndexedDbPhotoStore({ dbName });
+    await store.add(photo('a', 100));
+
+    const list = await store.list();
+    expect(list.map((item) => item.id)).toEqual(['a']);
+  });
 });
 
 describe('默认照片存储', () => {
