@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { gsap } from 'gsap';
-import type { AppConfig, SceneId } from './types';
+import type { AppConfig, Intent, SceneId } from './types';
 import { loadConfig, saveConfig } from './core/config';
 import { PARTICLE_CAPACITY, QUALITY_PRESETS } from './core/quality';
 import { Stage } from './core/Stage';
 import { SceneRenderer, computeCameraDistance } from './core/SceneRenderer';
+import { Effects } from './core/Effects';
+import { EffectController } from './core/EffectController';
 import { createPointerController, type PointerBinding } from './core/useMouse';
 import { useGesture } from './core/useGesture';
 import { LANDMARK_INDEX, type HandLandmarks } from './core/gesture/HandLandmarks';
@@ -29,6 +31,18 @@ import { UI_COPY } from './ui/copy';
 const SCENE_SEED = 20261206;
 /** 副标题相对主标题的下移距离（世界单位） */
 const SUBTITLE_OFFSET_Y = 2.6;
+/** 特效尚未挂载时的意图兜底值 */
+const FALLBACK_INTENT: Intent = {
+  morphStrength: 1,
+  rotation: { x: 0, y: 0 },
+  pan: { x: 0, y: 0 },
+  zoom: 1,
+  sceneIndex: 0,
+  petalRain: false,
+  fireworks: 0,
+  showText: true,
+  presetReplay: 0,
+};
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -48,6 +62,8 @@ export default function App() {
   const stageRef = useRef<Stage | null>(null);
   const rendererRef = useRef<SceneRenderer | null>(null);
   const pointerRef = useRef<PointerBinding | null>(null);
+  const effectsRef = useRef<Effects | null>(null);
+  const effectControllerRef = useRef<EffectController | null>(null);
   const cameraRef = useRef({ distance: 60, centerY: 0 });
   const gestureRef = useRef<GestureState>({
     kind: 'none',
@@ -289,8 +305,16 @@ export default function App() {
 
     const stage = new Stage(configRef.current.sceneId);
     const renderer = new SceneRenderer(container, PARTICLE_CAPACITY);
+    const effects = new Effects(
+      renderer.scene,
+      QUALITY_PRESETS[configRef.current.quality].effectCap
+    );
     stageRef.current = stage;
     rendererRef.current = renderer;
+    effectsRef.current = effects;
+    effectControllerRef.current = new EffectController(effects, () =>
+      stageRef.current ? stageRef.current.intent : FALLBACK_INTENT
+    );
 
     stage.onRebind = (id: SceneId) => {
       rebuildTargets();
@@ -327,6 +351,9 @@ export default function App() {
     return () => {
       window.removeEventListener('resize', onResize);
       pointer.dispose();
+      effects.dispose();
+      effectsRef.current = null;
+      effectControllerRef.current = null;
       renderer.dispose();
       stageRef.current = null;
       rendererRef.current = null;
@@ -360,6 +387,7 @@ export default function App() {
       );
       renderer.camera.lookAt(intent.pan.x, camera.centerY + intent.pan.y, 0);
       renderer.particles.update(dt, intent.morphStrength, Math.random);
+      effectControllerRef.current?.update(dt);
       renderer.render();
     };
 
@@ -374,6 +402,18 @@ export default function App() {
     }, 350);
     return () => window.clearTimeout(timer);
   }, [config, variantIndex, rebuildTargets]);
+
+  // 质量档位变化时重建特效池（特效上限随档位变化）
+  useEffect(() => {
+    const renderer = rendererRef.current;
+    if (!renderer) return;
+    effectsRef.current?.dispose();
+    const effects = new Effects(renderer.scene, QUALITY_PRESETS[config.quality].effectCap);
+    effectsRef.current = effects;
+    effectControllerRef.current = new EffectController(effects, () =>
+      stageRef.current ? stageRef.current.intent : FALLBACK_INTENT
+    );
+  }, [config.quality]);
 
   // 辉光强度与配色独立生效，无需重建点阵
   useEffect(() => {
