@@ -10,6 +10,7 @@ import {
   type GestureConfig,
 } from './gesture/gestureConfig';
 import type { HandLandmarks } from './gesture/HandLandmarks';
+import { describeGestureError } from './gesture/gestureErrors';
 
 export type GestureStatus = 'idle' | 'loading' | 'active' | 'error';
 
@@ -114,7 +115,7 @@ export function useGesture({
       } catch (e) {
         if (cancelled) return;
         setStatus('error');
-        setError(e instanceof Error ? e.message : String(e));
+        setError(describeGestureError(e));
       }
     };
 
