@@ -5,7 +5,11 @@ import {
   updateMorphParticles,
   type MorphParams,
 } from './physics';
-import { INNER_GLOW, SPARKLE_GAIN } from './renderParams';
+import {
+  INNER_GLOW,
+  SPARKLE_GAIN,
+  TEXT_PARTICLE_SIZE,
+} from './renderParams';
 
 const particleVertexShader = `
   attribute float size;
@@ -66,6 +70,156 @@ export interface DecorationMotion {
   bottom: number;
 }
 
+/**
+ * 单个 morph 粒子池（几何池或文字池）。
+ *
+ * 每个池持有自己的位置、速度、目标与散开目标缓冲，
+ * 几何池用加性混合保持星尘的通透感，文字池用普通混合避免笔画叠加烧白。
+ */
+class ParticlePool {
+  readonly points: THREE.Points;
+  readonly geometry: THREE.BufferGeometry;
+  readonly material: THREE.ShaderMaterial;
+
+  readonly positions: Float32Array;
+  readonly velocities: Float32Array;
+  readonly targets: Float32Array;
+  readonly explosionTargets: Float32Array;
+  readonly colors: Float32Array;
+  readonly sizes: Float32Array;
+  readonly alphas: Float32Array;
+
+  count = 0;
+  bound = false;
+  time = 0;
+
+  constructor(
+    capacity: number,
+    blending: THREE.Blending,
+    defaultSize: number
+  ) {
+    this.positions = new Float32Array(capacity * 3);
+    this.velocities = new Float32Array(capacity * 3);
+    this.targets = new Float32Array(capacity * 3);
+    this.explosionTargets = new Float32Array(capacity * 3);
+    this.colors = new Float32Array(capacity * 3);
+    this.sizes = new Float32Array(capacity);
+    this.alphas = new Float32Array(capacity);
+
+    for (let i = 0; i < capacity; i++) {
+      const phase = ((i * 2654435761) % 1000) / 1000;
+      this.sizes[i] = defaultSize * (0.7 + phase * 0.7);
+      this.alphas[i] = 0.6 + phase * 0.4;
+    }
+
+    this.geometry = new THREE.BufferGeometry();
+    this.geometry.setAttribute(
+      'position',
+      new THREE.BufferAttribute(this.positions, 3).setUsage(THREE.DynamicDrawUsage)
+    );
+    this.geometry.setAttribute(
+      'color',
+      new THREE.BufferAttribute(this.colors, 3)
+    );
+    this.geometry.setAttribute('size', new THREE.BufferAttribute(this.sizes, 1));
+    this.geometry.setAttribute('alpha', new THREE.BufferAttribute(this.alphas, 1));
+    this.geometry.setDrawRange(0, 0);
+
+    this.material = new THREE.ShaderMaterial({
+      uniforms: { time: { value: 0 } },
+      vertexShader: particleVertexShader,
+      fragmentShader: particleFragmentShader,
+      blending,
+      depthWrite: false,
+      transparent: true,
+      vertexColors: true,
+    });
+
+    this.points = new THREE.Points(this.geometry, this.material);
+  }
+
+  /** 绑定聚合态目标；useCloudSizes 为真时采用点云自带的尺寸提示 */
+  setTargets(cloud: PointCloud, count: number, useCloudSizes: boolean): void {
+    const bound = Math.min(count, this.positions.length / 3, cloud.count);
+    for (let i = 0; i < bound; i++) {
+      const i3 = i * 3;
+      this.targets[i3] = cloud.positions[i3];
+      this.targets[i3 + 1] = cloud.positions[i3 + 1];
+      this.targets[i3 + 2] = cloud.positions[i3 + 2];
+      this.colors[i3] = cloud.colors[i3];
+      this.colors[i3 + 1] = cloud.colors[i3 + 1];
+      this.colors[i3 + 2] = cloud.colors[i3 + 2];
+      if (useCloudSizes && cloud.sizes) {
+        this.sizes[i] = cloud.sizes[i];
+      }
+    }
+    this.count = bound;
+
+    if (!this.bound) {
+      // 首次绑定：粒子从散开位置出发，等待聚合
+      for (let i = 0; i < bound; i++) {
+        const i3 = i * 3;
+        this.positions[i3] = this.explosionTargets[i3];
+        this.positions[i3 + 1] = this.explosionTargets[i3 + 1];
+        this.positions[i3 + 2] = this.explosionTargets[i3 + 2];
+        this.velocities[i3] = 0;
+        this.velocities[i3 + 1] = 0;
+        this.velocities[i3 + 2] = 0;
+      }
+      this.bound = true;
+    }
+
+    this.geometry.setDrawRange(0, bound);
+    this.geometry.getAttribute('position').needsUpdate = true;
+    this.geometry.getAttribute('color').needsUpdate = true;
+    this.geometry.getAttribute('size').needsUpdate = true;
+  }
+
+  /** 绑定散开态目标 */
+  setExplosionTargets(cloud: PointCloud): void {
+    const count = Math.min(this.positions.length / 3, cloud.count);
+    for (let i = 0; i < count; i++) {
+      const i3 = i * 3;
+      this.explosionTargets[i3] = cloud.positions[i3];
+      this.explosionTargets[i3 + 1] = cloud.positions[i3 + 1];
+      this.explosionTargets[i3 + 2] = cloud.positions[i3 + 2];
+    }
+  }
+
+  update(
+    dt: number,
+    morphStrength: number,
+    params: MorphParams,
+    rand: () => number
+  ): void {
+    this.time += dt;
+    updateMorphParticles(
+      this.positions,
+      this.velocities,
+      this.targets,
+      this.explosionTargets,
+      this.count,
+      morphStrength,
+      dt,
+      params,
+      rand
+    );
+    this.geometry.getAttribute('position').needsUpdate = true;
+    this.material.uniforms.time.value = this.time;
+  }
+
+  dispose(): void {
+    this.geometry.dispose();
+    this.material.dispose();
+  }
+}
+
+/**
+ * 粒子系统：几何池、文字池与装饰池。
+ *
+ * 几何池负责灯牌造型（加性混合），文字池负责粒子文字（普通混合），
+ * 两者物理上相互独立，各自收敛到自己的目标点阵。
+ */
 export class ParticleSystem {
   readonly object3D: THREE.Object3D;
 
@@ -73,27 +227,14 @@ export class ParticleSystem {
   private readonly capacity: number;
   private readonly params: MorphParams;
 
-  private readonly positions: Float32Array;
-  private readonly velocities: Float32Array;
-  private readonly targets: Float32Array;
-  private readonly explosionTargets: Float32Array;
-  private readonly colors: Float32Array;
-  private readonly sizes: Float32Array;
-  private readonly alphas: Float32Array;
-
-  private readonly morphGeometry: THREE.BufferGeometry;
-  private readonly morphMaterial: THREE.ShaderMaterial;
-  private readonly morphPoints: THREE.Points;
+  private readonly morphPool: ParticlePool;
+  private readonly textPool: ParticlePool;
 
   private readonly decorationMaterial: THREE.PointsMaterial;
   private readonly decorationPoints: THREE.Points;
   private decorationGeometry: THREE.BufferGeometry;
   private decorationCount = 0;
   private decorationMotion: DecorationMotion | null = null;
-
-  private morphCount = 0;
-  private time = 0;
-  private bound = false;
 
   constructor(
     capacity: number,
@@ -104,45 +245,8 @@ export class ParticleSystem {
     this.scene = scene;
     this.params = params;
 
-    this.positions = new Float32Array(capacity * 3);
-    this.velocities = new Float32Array(capacity * 3);
-    this.targets = new Float32Array(capacity * 3);
-    this.explosionTargets = new Float32Array(capacity * 3);
-    this.colors = new Float32Array(capacity * 3);
-    this.sizes = new Float32Array(capacity);
-    this.alphas = new Float32Array(capacity);
-
-    // 尺寸与透明度按索引确定，保证每次重建的点序与外观一致
-    for (let i = 0; i < capacity; i++) {
-      const phase = ((i * 2654435761) % 1000) / 1000;
-      this.sizes[i] = 0.7 + phase * 0.7;
-      this.alphas[i] = 0.6 + phase * 0.4;
-    }
-
-    this.morphGeometry = new THREE.BufferGeometry();
-    this.morphGeometry.setAttribute(
-      'position',
-      new THREE.BufferAttribute(this.positions, 3).setUsage(THREE.DynamicDrawUsage)
-    );
-    this.morphGeometry.setAttribute(
-      'color',
-      new THREE.BufferAttribute(this.colors, 3)
-    );
-    this.morphGeometry.setAttribute('size', new THREE.BufferAttribute(this.sizes, 1));
-    this.morphGeometry.setAttribute('alpha', new THREE.BufferAttribute(this.alphas, 1));
-    this.morphGeometry.setDrawRange(0, 0);
-
-    this.morphMaterial = new THREE.ShaderMaterial({
-      uniforms: { time: { value: 0 } },
-      vertexShader: particleVertexShader,
-      fragmentShader: particleFragmentShader,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      transparent: true,
-      vertexColors: true,
-    });
-
-    this.morphPoints = new THREE.Points(this.morphGeometry, this.morphMaterial);
+    this.morphPool = new ParticlePool(capacity, THREE.AdditiveBlending, 1);
+    this.textPool = new ParticlePool(capacity, THREE.NormalBlending, TEXT_PARTICLE_SIZE);
 
     this.decorationGeometry = new THREE.BufferGeometry();
     this.decorationMaterial = new THREE.PointsMaterial({
@@ -160,53 +264,30 @@ export class ParticleSystem {
     );
 
     this.object3D = new THREE.Group();
-    this.object3D.add(this.morphPoints);
+    this.object3D.add(this.morphPool.points);
     this.object3D.add(this.decorationPoints);
+    this.object3D.add(this.textPool.points);
     scene.add(this.object3D);
   }
 
-  /** 绑定几何目标：只写入前 morphCount 个点，其余保持不变 */
+  /** 绑定灯牌几何目标 */
   setMorphTargets(cloud: PointCloud, morphCount: number): void {
-    const count = Math.min(morphCount, this.capacity, cloud.count);
-    for (let i = 0; i < count; i++) {
-      const i3 = i * 3;
-      this.targets[i3] = cloud.positions[i3];
-      this.targets[i3 + 1] = cloud.positions[i3 + 1];
-      this.targets[i3 + 2] = cloud.positions[i3 + 2];
-      this.colors[i3] = cloud.colors[i3];
-      this.colors[i3 + 1] = cloud.colors[i3 + 1];
-      this.colors[i3 + 2] = cloud.colors[i3 + 2];
-    }
-    this.morphCount = count;
-
-    if (!this.bound) {
-      // 首次绑定：粒子从散开位置出发，等待聚合
-      for (let i = 0; i < count; i++) {
-        const i3 = i * 3;
-        this.positions[i3] = this.explosionTargets[i3];
-        this.positions[i3 + 1] = this.explosionTargets[i3 + 1];
-        this.positions[i3 + 2] = this.explosionTargets[i3 + 2];
-        this.velocities[i3] = 0;
-        this.velocities[i3 + 1] = 0;
-        this.velocities[i3 + 2] = 0;
-      }
-      this.bound = true;
-    }
-
-    this.morphGeometry.setDrawRange(0, count);
-    this.morphGeometry.getAttribute('position').needsUpdate = true;
-    this.morphGeometry.getAttribute('color').needsUpdate = true;
+    this.morphPool.setTargets(cloud, morphCount, false);
   }
 
-  /** 绑定散开态目标 */
+  /** 绑定粒子文字目标 */
+  setTextTargets(cloud: PointCloud): void {
+    this.textPool.setTargets(cloud, cloud.count, true);
+  }
+
+  /** 绑定几何的散开态目标 */
   setExplosionTargets(cloud: PointCloud): void {
-    const count = Math.min(this.capacity, cloud.count);
-    for (let i = 0; i < count; i++) {
-      const i3 = i * 3;
-      this.explosionTargets[i3] = cloud.positions[i3];
-      this.explosionTargets[i3 + 1] = cloud.positions[i3 + 1];
-      this.explosionTargets[i3 + 2] = cloud.positions[i3 + 2];
-    }
+    this.morphPool.setExplosionTargets(cloud);
+  }
+
+  /** 绑定文字的散开态目标 */
+  setTextExplosionTargets(cloud: PointCloud): void {
+    this.textPool.setExplosionTargets(cloud);
   }
 
   /** 绑定装饰池：独立 Points，不参与 morph */
@@ -229,20 +310,8 @@ export class ParticleSystem {
   }
 
   update(dt: number, morphStrength: number, rand: () => number): void {
-    this.time += dt;
-    updateMorphParticles(
-      this.positions,
-      this.velocities,
-      this.targets,
-      this.explosionTargets,
-      this.morphCount,
-      morphStrength,
-      dt,
-      this.params,
-      rand
-    );
-    this.morphGeometry.getAttribute('position').needsUpdate = true;
-    this.morphMaterial.uniforms.time.value = this.time;
+    this.morphPool.update(dt, morphStrength, this.params, rand);
+    this.textPool.update(dt, morphStrength, this.params, rand);
 
     if (this.decorationMotion && this.decorationCount > 0) {
       const motion = this.decorationMotion;
@@ -263,8 +332,8 @@ export class ParticleSystem {
 
   dispose(): void {
     this.scene.remove(this.object3D);
-    this.morphGeometry.dispose();
-    this.morphMaterial.dispose();
+    this.morphPool.dispose();
+    this.textPool.dispose();
     this.decorationGeometry.dispose();
     this.decorationMaterial.dispose();
   }

@@ -11,6 +11,8 @@ export interface PointCloud {
   positions: Float32Array;
   colors: Float32Array;
   count: number;
+  /** 每点的粒子尺寸提示（可选，缺省时使用系统默认值） */
+  sizes?: Float32Array;
 }
 
 export interface Palette {

@@ -138,8 +138,8 @@ export default function App() {
         })
       : { positions: new Float32Array(0), colors: new Float32Array(0), count: 0 };
 
-    const morph = mergeMorphClouds([
-      { cloud: geometry },
+    // 几何与文字分属两个池：几何加性混合保持星尘感，文字普通混合保证笔画不被烧白
+    const text = mergeMorphClouds([
       {
         cloud: titleCloud,
         offset: {
@@ -158,8 +158,10 @@ export default function App() {
       },
     ]);
 
-    renderer.particles.setMorphTargets(morph, morph.count);
-    renderer.particles.setExplosionTargets(buildExplosionCloud(morph, rand));
+    renderer.particles.setMorphTargets(geometry, geometry.count);
+    renderer.particles.setTextTargets(text);
+    renderer.particles.setExplosionTargets(buildExplosionCloud(geometry, rand));
+    renderer.particles.setTextExplosionTargets(buildExplosionCloud(text, rand));
     renderer.particles.setDecoration(decoration, {
       drift: 0.9,
       top: 26,

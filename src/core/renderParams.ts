@@ -10,10 +10,19 @@
 export const SPARKLE_GAIN = 0.3;
 /** 粒子中心的内发光加值 */
 export const INNER_GLOW = 0.12;
-/** 只有亮度高于该阈值的像素参与 bloom */
-export const BLOOM_THRESHOLD = 0.9;
+/**
+ * 只有亮度高于该阈值的像素参与 bloom。
+ *
+ * 阈值高于 1：文字点被压在这个阈值以下，不会被泛光糊成实心白块；
+ * 几何与金色高光仍高于阈值，保留辉光效果。
+ */
+export const BLOOM_THRESHOLD = 1.15;
 /** bloom 光晕半径 */
 export const BLOOM_RADIUS = 0.35;
+/** 文字点的基础亮度上限：低于 bloom 阈值，保证笔画不被泛光吞没 */
+export const TEXT_BASE_LUMINANCE = 0.72;
+/** 文字粒子尺寸：远小于几何粒子，避免相邻笔画粘连 */
+export const TEXT_PARTICLE_SIZE = 0.4;
 
 export interface BloomSettings {
   strength: number;

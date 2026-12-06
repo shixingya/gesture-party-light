@@ -1,5 +1,6 @@
 import type { PointCloud } from '../types';
 import { createRng } from './geometry';
+import { TEXT_BASE_LUMINANCE, TEXT_PARTICLE_SIZE } from '../core/renderParams';
 
 export const TEXT_FONT_FAMILY =
   '"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif';
@@ -115,6 +116,7 @@ export function sampleTextPoints(
   const pixels = selectSamplePoints(mask, width, height, budget);
   const positions = new Float32Array(pixels.length * 3);
   const colors = new Float32Array(pixels.length * 3);
+  const sizes = new Float32Array(pixels.length);
   const rand = createRng(1337);
   const scale = measured > 0 ? maxWidth / measured : 1;
 
@@ -124,13 +126,16 @@ export function sampleTextPoints(
     positions[i * 3] = (pixel.x + 0.5 - width / 2) * scale;
     positions[i * 3 + 1] = (height / 2 - (pixel.y + 0.5)) * scale;
     positions[i * 3 + 2] = (rand() - 0.5) * 0.12;
-    const shade = 0.88 + rand() * 0.12;
+    // 亮度压在 bloom 阈值之下，笔画才不会被泛光糊成实心白块
+    const shade = TEXT_BASE_LUMINANCE * (0.86 + rand() * 0.14);
     colors[i * 3] = shade;
     colors[i * 3 + 1] = shade * 0.96;
     colors[i * 3 + 2] = shade * 0.84;
+    // 粒子更小，避免相邻笔画粘连
+    sizes[i] = TEXT_PARTICLE_SIZE * (0.9 + rand() * 0.2);
   }
 
-  return { positions, colors, count: pixels.length };
+  return { positions, colors, count: pixels.length, sizes };
 }
 
 function applyTextStyle(

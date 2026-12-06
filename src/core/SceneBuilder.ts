@@ -33,10 +33,15 @@ export function splitMorphBudget(morphBudget: number): MorphBudget {
  */
 export function mergeMorphClouds(parts: CloudPart[]): PointCloud {
   let count = 0;
-  for (const part of parts) count += part.cloud.count;
+  let hasSizes = false;
+  for (const part of parts) {
+    count += part.cloud.count;
+    if (part.cloud.sizes) hasSizes = true;
+  }
 
   const positions = new Float32Array(count * 3);
   const colors = new Float32Array(count * 3);
+  const sizes = hasSizes ? new Float32Array(count) : undefined;
   let cursor = 0;
 
   for (const part of parts) {
@@ -52,11 +57,12 @@ export function mergeMorphClouds(parts: CloudPart[]): PointCloud {
       colors[target] = cloud.colors[i * 3];
       colors[target + 1] = cloud.colors[i * 3 + 1];
       colors[target + 2] = cloud.colors[i * 3 + 2];
+      if (sizes && cloud.sizes) sizes[cursor + i] = cloud.sizes[i];
     }
     cursor += cloud.count;
   }
 
-  return { positions, colors, count };
+  return sizes ? { positions, colors, count, sizes } : { positions, colors, count };
 }
 
 /**
