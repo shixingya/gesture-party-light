@@ -1,3 +1,456 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { gsap } from 'gsap';
+import type { AppConfig, SceneId } from './types';
+import { loadConfig, saveConfig } from './core/config';
+import { PARTICLE_CAPACITY, QUALITY_PRESETS } from './core/quality';
+import { Stage } from './core/Stage';
+import { SceneRenderer, computeCameraDistance } from './core/SceneRenderer';
+import { createPointerController, type PointerBinding } from './core/useMouse';
+import { useGesture } from './core/useGesture';
+import { LANDMARK_INDEX, type HandLandmarks } from './core/gesture/HandLandmarks';
+import type { GestureKind } from './core/gesture/semantics';
+import { SCENES, getScene } from './shapes/registry';
+import { createRng } from './shapes/geometry';
+import { sampleTextPoints } from './shapes/TextPoints';
+import { getPalette } from './themes/palettes';
+import { COPY_VARIANTS, DEFAULT_NAMES } from './themes/templates';
+import { fillTemplate } from './themes/copy';
+import {
+  buildExplosionCloud,
+  mergeMorphClouds,
+  splitMorphBudget,
+} from './core/SceneBuilder';
+import { ControlPanel } from './ui/ControlPanel';
+import { TemplateBar } from './ui/TemplateBar';
+import { StatusBadge } from './ui/StatusBadge';
+import { UI_COPY } from './ui/copy';
+
+/** 几何生成的固定种子，保证每次重建的点序一致 */
+const SCENE_SEED = 20261206;
+/** 副标题相对主标题的下移距离（世界单位） */
+const SUBTITLE_OFFSET_Y = 2.6;
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+interface GestureState {
+  kind: GestureKind;
+  baseRotation: { x: number; y: number };
+  basePalm: { x: number; y: number };
+  baseHandScale: number;
+  baseZoom: number;
+}
+
 export default function App() {
-  return <div className="w-screen h-screen bg-black text-white" />;
+  const containerRef = useRef<HTMLDivElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const stageRef = useRef<Stage | null>(null);
+  const rendererRef = useRef<SceneRenderer | null>(null);
+  const pointerRef = useRef<PointerBinding | null>(null);
+  const cameraRef = useRef({ distance: 60, centerY: 0 });
+  const gestureRef = useRef<GestureState>({
+    kind: 'none',
+    baseRotation: { x: 0, y: 0 },
+    basePalm: { x: 0, y: 0 },
+    baseHandScale: 1,
+    baseZoom: 1,
+  });
+
+  const [config, setConfig] = useState<AppConfig>(() => loadConfig());
+  const [variantIndex, setVariantIndex] = useState(0);
+  const [uiVisible, setUiVisible] = useState(true);
+  const [gestureEnabled, setGestureEnabled] = useState(true);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const configRef = useRef(config);
+  configRef.current = config;
+  const variantRef = useRef(variantIndex);
+  variantRef.current = variantIndex;
+
+  /** 重建 morph 目标点阵：几何 + 主标题 + 副标题 */
+  const rebuildTargets = useCallback((): void => {
+    const renderer = rendererRef.current;
+    if (!renderer) return;
+
+    const cfg = configRef.current;
+    const scene = getScene(cfg.sceneId);
+    const palette = getPalette(cfg.paletteId);
+    const preset = QUALITY_PRESETS[cfg.quality];
+    const budget = splitMorphBudget(preset.morph);
+    const rand = createRng(SCENE_SEED);
+
+    const geometry = scene.buildGeometry({
+      seed: SCENE_SEED,
+      geometryBudget: budget.geometry,
+      palette,
+    });
+    const decoration = scene.buildDecoration({
+      seed: SCENE_SEED,
+      geometryBudget: preset.decoration,
+      palette,
+    });
+
+    const variants = COPY_VARIANTS[cfg.sceneId];
+    const variant = variants[variantRef.current % variants.length];
+    const names = {
+      name1: cfg.name1.trim() || DEFAULT_NAMES[cfg.sceneId].name1,
+      name2: cfg.name2.trim() || DEFAULT_NAMES[cfg.sceneId].name2,
+    };
+    const titleText = cfg.titleOverride.trim() || fillTemplate(variant.title, names);
+    const subtitleText =
+      cfg.subtitleOverride.trim() || fillTemplate(variant.subtitle, names);
+
+    const anchor = scene.textAnchor;
+    const titleCloud = sampleTextPoints(titleText, {
+      fontSize: 240 * cfg.fontScale,
+      maxWidth: anchor.maxWidth,
+      budget: budget.title,
+    });
+    const subtitleCloud = cfg.showSubtitle
+      ? sampleTextPoints(subtitleText, {
+          fontSize: 240 * cfg.fontScale * 0.45,
+          maxWidth: anchor.maxWidth * 0.45,
+          budget: budget.subtitle,
+        })
+      : { positions: new Float32Array(0), colors: new Float32Array(0), count: 0 };
+
+    const morph = mergeMorphClouds([
+      { cloud: geometry },
+      {
+        cloud: titleCloud,
+        offset: {
+          x: anchor.position.x,
+          y: anchor.position.y,
+          z: anchor.position.z,
+        },
+      },
+      {
+        cloud: subtitleCloud,
+        offset: {
+          x: anchor.position.x,
+          y: anchor.position.y - SUBTITLE_OFFSET_Y,
+          z: anchor.position.z,
+        },
+      },
+    ]);
+
+    renderer.particles.setMorphTargets(morph, morph.count);
+    renderer.particles.setExplosionTargets(buildExplosionCloud(morph, rand));
+    renderer.particles.setDecoration(decoration, {
+      drift: 0.9,
+      top: 26,
+      bottom: -26,
+    });
+  }, []);
+
+  /** 依据场景包围盒自动取景 */
+  const frameCamera = useCallback((id: SceneId, animate: boolean): void => {
+    const renderer = rendererRef.current;
+    if (!renderer) return;
+    const bounds = getScene(id).bounds;
+    const distance = computeCameraDistance(
+      bounds,
+      renderer.camera.fov,
+      renderer.camera.aspect
+    );
+    cameraRef.current.centerY = (bounds.min.y + bounds.max.y) / 2;
+    if (animate) {
+      gsap.to(cameraRef.current, {
+        distance,
+        duration: 0.8,
+        ease: 'power2.out',
+      });
+    } else {
+      cameraRef.current.distance = distance;
+    }
+  }, []);
+
+  const switchScene = useCallback((id: SceneId): void => {
+    const stage = stageRef.current;
+    if (!stage || id === stage.sceneId) return;
+    setConfig((prev) => ({ ...prev, sceneId: id }));
+    stage.setScene(id);
+  }, []);
+
+  const toggleFullscreen = useCallback((): void => {
+    if (document.fullscreenElement) {
+      void document.exitFullscreen();
+    } else {
+      void document.documentElement.requestFullscreen?.();
+    }
+  }, []);
+
+  const applyTemplate = useCallback(
+    (id: SceneId, variant: number): void => {
+      const names = DEFAULT_NAMES[id];
+      setConfig((prev) => ({
+        ...prev,
+        sceneId: id,
+        name1: names.name1,
+        name2: names.name2,
+        titleOverride: '',
+        subtitleOverride: '',
+      }));
+      setVariantIndex(variant);
+      switchScene(id);
+    },
+    [switchScene]
+  );
+
+  const handleGesture = useCallback(
+    (kind: GestureKind, lm: HandLandmarks): void => {
+      const stage = stageRef.current;
+      if (!stage) return;
+
+      const state = gestureRef.current;
+      const palm = lm[LANDMARK_INDEX.palmBase];
+      const wrist = lm[LANDMARK_INDEX.wrist];
+      const handScale = Math.max(
+        0.02,
+        Math.hypot(palm.x - wrist.x, palm.y - wrist.y)
+      );
+      const previous = state.kind;
+
+      if (kind !== previous) {
+        state.kind = kind;
+        state.basePalm = { x: palm.x, y: palm.y };
+        state.baseRotation = { ...stage.intent.rotation };
+        state.baseZoom = stage.intent.zoom;
+        state.baseHandScale = handScale;
+      }
+
+      stage.activate('gesture');
+
+      switch (kind) {
+        case 'fist': {
+          stage.write('gesture', { morphStrength: 1 });
+          const dx = palm.x - state.basePalm.x;
+          const dy = palm.y - state.basePalm.y;
+          stage.write('gesture', {
+            rotation: {
+              x: state.baseRotation.x - dy * 3,
+              y: state.baseRotation.y + dx * 3,
+            },
+          });
+          stage.write('gesture', {
+            zoom: clamp(
+              state.baseZoom * (handScale / state.baseHandScale),
+              0.8,
+              1.6
+            ),
+          });
+          break;
+        }
+        case 'open':
+          stage.write('gesture', { morphStrength: 0 });
+          break;
+        case 'one':
+          if (previous !== 'one') {
+            const index = SCENES.findIndex((s) => s.id === stage.sceneId);
+            switchScene(SCENES[(index + 1) % SCENES.length].id);
+          }
+          break;
+        case 'two':
+          if (previous !== 'two') {
+            stage.write('gesture', { petalRain: !stage.intent.petalRain });
+          }
+          break;
+        case 'three':
+          if (previous !== 'three') {
+            stage.write('gesture', { fireworks: 1 });
+          }
+          break;
+        case 'four':
+          if (previous !== 'four') {
+            setVariantIndex((index) => {
+              const total = COPY_VARIANTS[configRef.current.sceneId].length;
+              return (index + 1) % total;
+            });
+          }
+          break;
+        default:
+          break;
+      }
+    },
+    [switchScene]
+  );
+
+  const { status, error } = useGesture({
+    videoRef,
+    onGesture: handleGesture,
+    enabled: gestureEnabled,
+  });
+
+  // 创建渲染器、Stage 与鼠标通道
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    const stage = new Stage(configRef.current.sceneId);
+    const renderer = new SceneRenderer(container, PARTICLE_CAPACITY);
+    stageRef.current = stage;
+    rendererRef.current = renderer;
+
+    stage.onRebind = (id: SceneId) => {
+      rebuildTargets();
+      frameCamera(id, true);
+    };
+
+    const pointer = createPointerController({
+      element: container,
+      stage,
+      onSceneChange: (id) => switchScene(id),
+      onFireworks: () => stage.write('pointer', { fireworks: 1 }),
+      onPetalRain: () =>
+        stage.write('pointer', { petalRain: !stage.intent.petalRain }),
+      onToggleMorph: () =>
+        stage.write('pointer', {
+          morphStrength: stage.intent.morphStrength > 0.5 ? 0 : 1,
+        }),
+      onToggleFullscreen: () => toggleFullscreen(),
+      onToggleUi: () => setUiVisible((visible) => !visible),
+      onSavePreset: () => {
+        saveConfig(configRef.current);
+        setNotice('已保存当前配置');
+      },
+    });
+    pointerRef.current = pointer;
+
+    rebuildTargets();
+    frameCamera(configRef.current.sceneId, false);
+    renderer.setCameraForBounds(getScene(configRef.current.sceneId).bounds, false);
+
+    const onResize = (): void => renderer.resize();
+    window.addEventListener('resize', onResize);
+
+    return () => {
+      window.removeEventListener('resize', onResize);
+      pointer.dispose();
+      renderer.dispose();
+      stageRef.current = null;
+      rendererRef.current = null;
+      pointerRef.current = null;
+    };
+  }, [rebuildTargets, frameCamera, switchScene, toggleFullscreen]);
+
+  // 渲染循环：把意图应用到渲染层
+  useEffect(() => {
+    let raf = 0;
+    let last = performance.now();
+
+    const loop = (now: number): void => {
+      raf = requestAnimationFrame(loop);
+      const dt = Math.min((now - last) / 1000, 0.05);
+      last = now;
+
+      const stage = stageRef.current;
+      const renderer = rendererRef.current;
+      if (!stage || !renderer) return;
+
+      stage.update(dt);
+      const intent = stage.intent;
+      const camera = cameraRef.current;
+
+      renderer.lightGroup.rotation.set(intent.rotation.x, intent.rotation.y, 0);
+      renderer.camera.position.set(
+        intent.pan.x,
+        camera.centerY + intent.pan.y,
+        camera.distance / intent.zoom
+      );
+      renderer.camera.lookAt(intent.pan.x, camera.centerY + intent.pan.y, 0);
+      renderer.particles.update(dt, intent.morphStrength, Math.random);
+      renderer.render();
+    };
+
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
+  // 文案或样式变化后延迟重建（文字重采样走防抖，避免输入时掉帧）
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      rebuildTargets();
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [config, variantIndex, rebuildTargets]);
+
+  // 辉光强度与配色独立生效，无需重建点阵
+  useEffect(() => {
+    const renderer = rendererRef.current;
+    if (!renderer) return;
+    const palette = getPalette(configRef.current.paletteId);
+    renderer.setBloomStrength(configRef.current.bloomStrength * palette.bloom);
+  }, [config.bloomStrength, config.paletteId]);
+
+  // 配置持久化
+  useEffect(() => {
+    saveConfig(config);
+  }, [config]);
+
+  // 提示信息自动消失
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(null), 2000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  return (
+    <div className="relative h-screen w-screen overflow-hidden bg-black text-white">
+      <div ref={containerRef} className="absolute inset-0" />
+
+      <video
+        ref={videoRef}
+        muted
+        playsInline
+        className="absolute bottom-4 left-4 h-24 w-32 rounded-lg border border-white/10 object-cover opacity-50"
+      />
+
+      {uiVisible ? (
+        <>
+          <div className="pointer-events-none absolute left-1/2 top-4 -translate-x-1/2">
+            <div className="pointer-events-auto">
+              <TemplateBar onApply={applyTemplate} />
+            </div>
+          </div>
+          <div className="absolute right-0 top-0 h-full">
+            <ControlPanel
+              config={config}
+              onChange={(patch) => setConfig((prev) => ({ ...prev, ...patch }))}
+              onSceneChange={(id) => switchScene(id)}
+              onSavePreset={() => {
+                saveConfig(configRef.current);
+                setNotice('已保存当前配置');
+              }}
+              onFullscreen={() => toggleFullscreen()}
+              variantIndex={variantIndex}
+              onVariantChange={setVariantIndex}
+              onReplay={() => {
+                const stage = stageRef.current;
+                if (!stage) return;
+                stage.setScene(stage.sceneId);
+              }}
+            />
+          </div>
+        </>
+      ) : null}
+
+      <div className="absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-3">
+        <StatusBadge status={status} message={error ?? undefined} />
+        <button
+          type="button"
+          onClick={() => setGestureEnabled((enabled) => !enabled)}
+          className="rounded-full border border-white/15 bg-black/40 px-3 py-1 text-xs text-white/70 backdrop-blur hover:text-white"
+        >
+          {gestureEnabled ? UI_COPY.gestureOn : UI_COPY.gestureOff}
+        </button>
+      </div>
+
+      {notice ? (
+        <div className="absolute bottom-20 left-1/2 -translate-x-1/2 rounded-full border border-white/15 bg-black/60 px-4 py-1 text-xs text-white/80">
+          {notice}
+        </div>
+      ) : null}
+    </div>
+  );
 }
