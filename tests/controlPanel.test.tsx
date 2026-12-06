@@ -2,6 +2,14 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { ControlPanel } from '../src/ui/ControlPanel';
 import { DEFAULT_CONFIG } from '../src/core/config';
+import type { SavedPreset } from '../src/core/presets';
+
+const samplePreset: SavedPreset = {
+  id: 'p1',
+  name: '婚礼现场',
+  config: { ...DEFAULT_CONFIG, sceneId: 'wedding' },
+  createdAt: 0,
+};
 
 function renderPanel(overrides: Partial<Parameters<typeof ControlPanel>[0]> = {}) {
   const props = {
@@ -12,6 +20,9 @@ function renderPanel(overrides: Partial<Parameters<typeof ControlPanel>[0]> = {}
     onFullscreen: vi.fn(),
     variantIndex: 0,
     onVariantChange: vi.fn(),
+    presets: [] as SavedPreset[],
+    onApplyPreset: vi.fn(),
+    onDeletePreset: vi.fn(),
     ...overrides,
   };
   const view = render(<ControlPanel {...props} />);
@@ -77,5 +88,36 @@ describe('ControlPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: '文案 2' }));
 
     expect(props.onVariantChange).toHaveBeenCalledWith(1);
+  });
+
+  it('主标题与副标题输入框的占位符显示当前变体的实际文案', () => {
+    renderPanel();
+
+    const title = screen.getByLabelText('主标题文案') as HTMLInputElement;
+    const subtitle = screen.getByLabelText('副标题文案') as HTMLInputElement;
+
+    expect(title.placeholder).toContain('生日快乐');
+    expect(subtitle.placeholder.length).toBeGreaterThan(0);
+  });
+
+  it('保存本地预设时把输入的名称传给回调', () => {
+    const { props } = renderPanel();
+
+    fireEvent.change(screen.getByLabelText('预设名称'), {
+      target: { value: '小美生日' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '保存预设' }));
+
+    expect(props.onSavePreset).toHaveBeenCalledWith('小美生日');
+  });
+
+  it('列出已保存的本地预设，可套用与删除', () => {
+    const { props } = renderPanel({ presets: [samplePreset] });
+
+    fireEvent.click(screen.getByRole('button', { name: '套用 婚礼现场' }));
+    expect(props.onApplyPreset).toHaveBeenCalledWith(samplePreset);
+
+    fireEvent.click(screen.getByRole('button', { name: '删除 婚礼现场' }));
+    expect(props.onDeletePreset).toHaveBeenCalledWith('p1');
   });
 });

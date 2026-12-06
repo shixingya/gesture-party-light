@@ -2,6 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { gsap } from 'gsap';
 import type { AppConfig, Intent, SceneId } from './types';
 import { loadConfig, saveConfig } from './core/config';
+import {
+  deletePreset,
+  listPresets,
+  savePreset,
+  type SavedPreset,
+} from './core/presets';
 import { PARTICLE_CAPACITY, QUALITY_PRESETS } from './core/quality';
 import { Stage } from './core/Stage';
 import { SceneRenderer, computeCameraDistance } from './core/SceneRenderer';
@@ -78,6 +84,7 @@ export default function App() {
   const [uiVisible, setUiVisible] = useState(true);
   const [gestureEnabled, setGestureEnabled] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
+  const [presets, setPresets] = useState<SavedPreset[]>(() => listPresets());
 
   const configRef = useRef(config);
   configRef.current = config;
@@ -189,12 +196,43 @@ export default function App() {
     stage.setScene(id);
   }, []);
 
+  /** 全屏演出模式：进入全屏并隐藏所有面板，只留灯牌与字幕 */
   const toggleFullscreen = useCallback((): void => {
     if (document.fullscreenElement) {
       void document.exitFullscreen();
-    } else {
-      void document.documentElement.requestFullscreen?.();
+      return;
     }
+    setUiVisible(false);
+    void document.documentElement.requestFullscreen?.();
+  }, []);
+
+  /** 把当前配置存为本地预设 */
+  const handleSavePreset = useCallback((name: string): void => {
+    const sceneLabel = getScene(configRef.current.sceneId).label;
+    const stamp = new Date().toLocaleTimeString('zh-CN', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    savePreset(name.trim() || `${sceneLabel} ${stamp}`, configRef.current);
+    setPresets(listPresets());
+    setNotice('预设已保存');
+  }, []);
+
+  /** 套用本地预设 */
+  const handleApplyPreset = useCallback((preset: SavedPreset): void => {
+    setConfig(preset.config);
+    setVariantIndex(0);
+    const stage = stageRef.current;
+    if (stage && preset.config.sceneId !== stage.sceneId) {
+      stage.setScene(preset.config.sceneId);
+    }
+    setNotice(`已套用预设「${preset.name}」`);
+  }, []);
+
+  /** 删除本地预设 */
+  const handleDeletePreset = useCallback((id: string): void => {
+    deletePreset(id);
+    setPresets(listPresets());
   }, []);
 
   const applyTemplate = useCallback(
@@ -334,10 +372,7 @@ export default function App() {
         }),
       onToggleFullscreen: () => toggleFullscreen(),
       onToggleUi: () => setUiVisible((visible) => !visible),
-      onSavePreset: () => {
-        saveConfig(configRef.current);
-        setNotice('已保存当前配置');
-      },
+      onSavePreset: () => handleSavePreset(''),
     });
     pointerRef.current = pointer;
 
@@ -359,7 +394,7 @@ export default function App() {
       rendererRef.current = null;
       pointerRef.current = null;
     };
-  }, [rebuildTargets, frameCamera, switchScene, toggleFullscreen]);
+  }, [rebuildTargets, frameCamera, switchScene, toggleFullscreen, handleSavePreset]);
 
   // 渲染循环：把意图应用到渲染层
   useEffect(() => {
@@ -458,13 +493,13 @@ export default function App() {
               config={config}
               onChange={(patch) => setConfig((prev) => ({ ...prev, ...patch }))}
               onSceneChange={(id) => switchScene(id)}
-              onSavePreset={() => {
-                saveConfig(configRef.current);
-                setNotice('已保存当前配置');
-              }}
+              onSavePreset={handleSavePreset}
               onFullscreen={() => toggleFullscreen()}
               variantIndex={variantIndex}
               onVariantChange={setVariantIndex}
+              presets={presets}
+              onApplyPreset={handleApplyPreset}
+              onDeletePreset={handleDeletePreset}
               onReplay={() => {
                 const stage = stageRef.current;
                 if (!stage) return;
@@ -475,7 +510,7 @@ export default function App() {
         </>
       ) : null}
 
-      <div className="absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-3">
+      <div className="absolute bottom-4 right-80 flex items-center gap-3">
         <StatusBadge status={status} message={error ?? undefined} />
         <button
           type="button"

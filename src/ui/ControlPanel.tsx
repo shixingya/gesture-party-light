@@ -1,8 +1,11 @@
+import { useState } from 'react';
 import type { AppConfig, SceneId } from '../types';
 import { QUALITY_ORDER } from '../core/quality';
 import { SCENE_IDS } from '../core/config';
 import { PALETTES } from '../themes/palettes';
 import { COPY_VARIANTS, DEFAULT_NAMES } from '../themes/templates';
+import { fillTemplate } from '../themes/copy';
+import type { SavedPreset } from '../core/presets';
 import { SceneThumb } from './SceneThumb';
 import { QUALITY_LABELS, UI_COPY } from './copy';
 
@@ -10,11 +13,15 @@ export interface ControlPanelProps {
   config: AppConfig;
   onChange: (patch: Partial<AppConfig>) => void;
   onSceneChange: (id: SceneId) => void;
-  onSavePreset: () => void;
+  onSavePreset: (name: string) => void;
   onFullscreen: () => void;
   variantIndex: number;
   onVariantChange: (i: number) => void;
   onReplay?: () => void;
+  /** 本地已保存的预设列表 */
+  presets: SavedPreset[];
+  onApplyPreset: (preset: SavedPreset) => void;
+  onDeletePreset: (id: string) => void;
 }
 
 function Section({
@@ -47,11 +54,23 @@ export function ControlPanel(props: ControlPanelProps) {
     variantIndex,
     onVariantChange,
     onReplay,
+    presets,
+    onApplyPreset,
+    onDeletePreset,
   } = props;
+
+  const [presetName, setPresetName] = useState('');
 
   const isWedding = config.sceneId === 'wedding';
   const variants = COPY_VARIANTS[config.sceneId];
   const defaults = DEFAULT_NAMES[config.sceneId];
+  const variant = variants[variantIndex % variants.length];
+  const names = {
+    name1: config.name1.trim() || defaults.name1,
+    name2: config.name2.trim() || defaults.name2,
+  };
+  const defaultTitle = fillTemplate(variant.title, names);
+  const defaultSubtitle = fillTemplate(variant.subtitle, names);
 
   return (
     <aside className="pointer-events-auto flex h-full w-72 flex-col overflow-y-auto border-l border-white/10 bg-black/70 text-sm text-white backdrop-blur">
@@ -126,7 +145,7 @@ export function ControlPanel(props: ControlPanelProps) {
           id="gpl-title"
           className={fieldClass}
           value={config.titleOverride}
-          placeholder={UI_COPY.placeholderTitle}
+          placeholder={defaultTitle}
           onChange={(event) => onChange({ titleOverride: event.target.value })}
         />
 
@@ -137,7 +156,7 @@ export function ControlPanel(props: ControlPanelProps) {
           id="gpl-subtitle"
           className={fieldClass}
           value={config.subtitleOverride}
-          placeholder={UI_COPY.placeholderSubtitle}
+          placeholder={defaultSubtitle}
           onChange={(event) => onChange({ subtitleOverride: event.target.value })}
         />
 
@@ -227,14 +246,62 @@ export function ControlPanel(props: ControlPanelProps) {
           >
             {UI_COPY.replay}
           </button>
+        </div>
+      </Section>
+
+      <Section title={UI_COPY.myPresets}>
+        <div className="flex gap-2">
+          <input
+            id="gpl-preset-name"
+            aria-label={UI_COPY.presetName}
+            className={fieldClass}
+            value={presetName}
+            placeholder={UI_COPY.presetName}
+            onChange={(event) => setPresetName(event.target.value)}
+          />
           <button
             type="button"
-            onClick={onSavePreset}
-            className="rounded-md border border-white/15 bg-white/5 px-3 py-1 text-xs hover:border-pink-300/60"
+            onClick={() => {
+              onSavePreset(presetName);
+              setPresetName('');
+            }}
+            className="shrink-0 rounded-md border border-white/15 bg-white/5 px-3 py-1 text-xs hover:border-pink-300/60"
           >
             {UI_COPY.savePreset}
           </button>
         </div>
+        {presets.length === 0 ? (
+          <p className="text-xs text-white/35">还没有保存的预设</p>
+        ) : (
+          <ul className="flex flex-col gap-1">
+            {presets.map((preset) => (
+              <li
+                key={preset.id}
+                className="flex items-center justify-between gap-2 rounded-md border border-white/10 bg-black/30 px-2 py-1"
+              >
+                <span className="truncate text-xs text-white/80">{preset.name}</span>
+                <span className="flex shrink-0 gap-1">
+                  <button
+                    type="button"
+                    aria-label={`${UI_COPY.applyPreset} ${preset.name}`}
+                    onClick={() => onApplyPreset(preset)}
+                    className="rounded border border-white/15 px-2 py-0.5 text-xs hover:border-pink-300/60"
+                  >
+                    {UI_COPY.applyPreset}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`${UI_COPY.deletePreset} ${preset.name}`}
+                    onClick={() => onDeletePreset(preset.id)}
+                    className="rounded border border-white/15 px-2 py-0.5 text-xs text-white/50 hover:border-red-300/60 hover:text-red-200"
+                  >
+                    {UI_COPY.deletePreset}
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
       </Section>
     </aside>
   );

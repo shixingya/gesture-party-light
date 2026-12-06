@@ -16,6 +16,7 @@ export function TemplateBar({ onApply }: TemplateBarProps) {
           <button
             key={id}
             type="button"
+            aria-label={`应用${scene.label}预设`}
             onClick={() => onApply(id, 0)}
             className="rounded-full border border-white/15 bg-white/5 px-3 py-1 text-xs text-white/80 transition hover:border-pink-300/60 hover:text-pink-100"
           >
