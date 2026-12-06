@@ -70,8 +70,9 @@ function downsampleEvenly(points: PixelPoint[], count: number): PixelPoint[] {
 /**
  * 把一段文字渲染成粒子点阵。
  *
- * 画布字号默认 240px，宽度自适应（上限 4096px，超宽自动缩号），
- * 像素按「maxWidth 世界单位 ÷ 文字实际像素宽」线性映射并居中于原点。
+ * 画布字号默认 240px，宽度自适应（上限 4096px，超宽自动缩号）；
+ * 缩到最小字号仍放不下时改为多行折行，文字不会被画布边界裁掉。
+ * 像素按「maxWidth 世界单位 ÷ 最宽行实际像素宽」线性映射并居中于原点。
  */
 export function sampleTextPoints(
   text: string,
@@ -98,14 +99,27 @@ export function sampleTextPoints(
     measured = measureTextWidth(context, content, fontSize, fontFamily);
   }
 
-  const width = Math.min(MAX_CANVAS_WIDTH, Math.max(1, Math.ceil(measured) + fontSize));
-  const height = Math.max(1, Math.ceil(fontSize * 1.6));
+  // 缩到最小字号仍超宽时拆成多行，保证文字完整可见
+  const lines = wrapText(context, content, fontSize, fontFamily);
+  let widest = 0;
+  for (const line of lines) {
+    widest = Math.max(widest, measureTextWidth(context, line, fontSize, fontFamily));
+  }
+
+  const width = Math.min(
+    MAX_CANVAS_WIDTH,
+    Math.max(1, Math.ceil(widest) + fontSize)
+  );
+  const lineHeight = fontSize * 1.6;
+  const height = Math.max(1, Math.ceil(lines.length * lineHeight));
 
   canvas.width = width;
   canvas.height = height;
   applyTextStyle(context, fontSize, fontFamily);
   context.clearRect(0, 0, width, height);
-  context.fillText(content, width / 2, height / 2);
+  lines.forEach((line, index) => {
+    context.fillText(line, width / 2, lineHeight * (index + 0.5));
+  });
 
   const imageData = context.getImageData(0, 0, width, height);
   const mask = new Uint8Array(width * height);
@@ -118,7 +132,7 @@ export function sampleTextPoints(
   const colors = new Float32Array(pixels.length * 3);
   const sizes = new Float32Array(pixels.length);
   const rand = createRng(1337);
-  const scale = measured > 0 ? maxWidth / measured : 1;
+  const scale = widest > 0 ? maxWidth / widest : 1;
 
   for (let i = 0; i < pixels.length; i++) {
     const pixel = pixels[i];
@@ -157,4 +171,34 @@ function measureTextWidth(
 ): number {
   applyTextStyle(context, fontSize, fontFamily);
   return context.measureText(text).width;
+}
+
+/**
+ * 按画布宽度折行（逐字测量，适用于没有空格的中日韩文字）。
+ *
+ * 每行宽度不超过 maxWidthPx；单个字符超宽时也独占一行。
+ */
+function wrapText(
+  context: CanvasRenderingContext2D,
+  text: string,
+  fontSize: number,
+  fontFamily: string,
+  maxWidthPx: number = MAX_CANVAS_WIDTH
+): string[] {
+  applyTextStyle(context, fontSize, fontFamily);
+  const lines: string[] = [];
+  let current = '';
+
+  for (const char of text) {
+    const candidate = current + char;
+    if (current && context.measureText(candidate).width > maxWidthPx) {
+      lines.push(current);
+      current = char;
+    } else {
+      current = candidate;
+    }
+  }
+  if (current) lines.push(current);
+
+  return lines.length > 0 ? lines : [''];
 }

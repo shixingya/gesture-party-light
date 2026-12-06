@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import type { AppConfig, SceneId } from '../types';
 import { QUALITY_ORDER } from '../core/quality';
-import { SCENE_IDS } from '../core/config';
+import { SCENE_IDS, resolvePaletteId } from '../core/config';
 import { PALETTES } from '../themes/palettes';
 import { COPY_VARIANTS, DEFAULT_NAMES } from '../themes/templates';
-import { fillTemplate } from '../themes/copy';
+import { fillTemplate, resolveNames } from '../themes/copy';
 import type { SavedPreset } from '../core/presets';
 import { SceneThumb } from './SceneThumb';
 import { QUALITY_LABELS, UI_COPY } from './copy';
@@ -65,15 +65,16 @@ export function ControlPanel(props: ControlPanelProps) {
   const variants = COPY_VARIANTS[config.sceneId];
   const defaults = DEFAULT_NAMES[config.sceneId];
   const variant = variants[variantIndex % variants.length];
-  const names = {
-    name1: config.name1.trim() || defaults.name1,
-    name2: config.name2.trim() || defaults.name2,
-  };
+  const paletteId = resolvePaletteId(config, config.sceneId);
+  const names = resolveNames(
+    { name1: config.name1, name2: config.name2 },
+    config.sceneId
+  );
   const defaultTitle = fillTemplate(variant.title, names);
   const defaultSubtitle = fillTemplate(variant.subtitle, names);
 
   return (
-    <aside className="pointer-events-auto flex h-full w-72 flex-col overflow-y-auto border-l border-white/10 bg-black/70 text-sm text-white backdrop-blur">
+    <aside className="pointer-events-auto flex h-full w-72 max-w-[85vw] flex-col overflow-y-auto border-l border-white/10 bg-black/70 text-sm text-white backdrop-blur">
       <header className="px-4 py-3">
         <h1 className="text-base font-semibold tracking-wide">星愿灯牌</h1>
         <p className="mt-0.5 text-xs text-white/40">手势或鼠标都能控制的粒子灯牌</p>
@@ -191,8 +192,10 @@ export function ControlPanel(props: ControlPanelProps) {
         <select
           id="gpl-palette"
           className={fieldClass}
-          value={config.paletteId}
-          onChange={(event) => onChange({ paletteId: event.target.value })}
+          value={paletteId}
+          onChange={(event) =>
+            onChange({ paletteId: event.target.value, paletteLocked: true })
+          }
         >
           {PALETTES.map((palette) => (
             <option key={palette.id} value={palette.id}>

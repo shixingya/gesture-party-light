@@ -45,6 +45,7 @@ function matchByMessage(message: string): string | null {
  * 把摄像头/手势相关的异常转换为中文提示。
  *
  * - 媒体异常按 name 映射到固定文案，避免把英文原样透出。
+ * - TypeError（多为非安全上下文导致）统一降级为通用文案。
  * - 应用自身抛出的错误（已是中文）保留原描述，便于排查。
  */
 export function describeGestureError(error: unknown): string {
@@ -54,6 +55,11 @@ export function describeGestureError(error: unknown): string {
       matchByMessage(error.message) ??
       FALLBACK_MESSAGE
     );
+  }
+
+  // 非安全上下文下访问 navigator.mediaDevices 会抛 TypeError，英文原文不适合直接展示
+  if (error instanceof TypeError) {
+    return FALLBACK_MESSAGE;
   }
 
   if (error instanceof Error) {

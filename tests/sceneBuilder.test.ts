@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   buildExplosionCloud,
+  buildExplosionClouds,
   mergeMorphClouds,
   splitMorphBudget,
 } from '../src/core/SceneBuilder';
@@ -85,6 +86,23 @@ describe('mergeMorphClouds', () => {
     const merged = mergeMorphClouds([]);
     expect(merged.count).toBe(0);
     expect(merged.positions).toHaveLength(0);
+  });
+});
+
+describe('buildExplosionClouds', () => {
+  it('文字的散开目标与几何点数无关，切换场景时不会乱窜', () => {
+    const small = buildExplosionClouds(cloudOf(10), cloudOf(20));
+    const large = buildExplosionClouds(cloudOf(500), cloudOf(20));
+
+    expect(Array.from(small.text.positions.slice(0, 6))).toEqual(
+      Array.from(large.text.positions.slice(0, 6))
+    );
+  });
+
+  it('几何与文字各自生成完整数量的散开点', () => {
+    const result = buildExplosionClouds(cloudOf(30), cloudOf(40));
+    expect(result.geometry.count).toBe(30);
+    expect(result.text.count).toBe(40);
   });
 });
 

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { fillTemplate } from '../src/themes/copy';
+import { fillTemplate, resolveNames } from '../src/themes/copy';
 import { COPY_VARIANTS, DEFAULT_NAMES } from '../src/themes/templates';
 
 describe('fillTemplate', () => {
@@ -31,6 +31,25 @@ describe('fillTemplate', () => {
     expect(fillTemplate('祝 {who} 生日快乐', { name1: '小明', name2: '' })).toBe(
       '祝 {who} 生日快乐'
     );
+  });
+});
+
+describe('resolveNames', () => {
+  it('婚礼场景缺少第二位新人时返回空名，不编造占位名', () => {
+    const names = resolveNames({ name1: '小明', name2: '' }, 'wedding');
+    expect(names.name2).toBe('');
+    expect(fillTemplate('祝 {name1} & {name2} 百年好合', names)).toBe(
+      '祝 小明 新婚快乐'
+    );
+  });
+
+  it('主角姓名留空时使用场景默认名', () => {
+    expect(resolveNames({ name1: '', name2: '' }, 'twelveGods').name1).toBe('小星');
+  });
+
+  it('保留用户填写的两位新人姓名', () => {
+    const names = resolveNames({ name1: '小明', name2: '小红' }, 'wedding');
+    expect(names).toEqual({ name1: '小明', name2: '小红' });
   });
 });
 

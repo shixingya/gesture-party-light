@@ -38,6 +38,8 @@ export interface AppConfig {
   showSubtitle: boolean;
   fontScale: number;
   paletteId: string;
+  /** 用户是否显式指定过配色：锁定后切换场景不再跟随场景配色 */
+  paletteLocked: boolean;
   customPalette: string | null;
   bloomStrength: number;
   quality: Quality;

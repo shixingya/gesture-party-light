@@ -16,16 +16,28 @@ export interface Bounds {
 const CAMERA_PADDING = 1.15;
 
 /**
+ * 视口安全区：右侧被 UI（如控制面板）占用的部分不参与取景。
+ */
+export interface ViewportSafeArea {
+  /** 视口宽度（像素） */
+  viewportWidthPx: number;
+  /** 右侧被 UI 占用的宽度（像素） */
+  safeRightPx: number;
+}
+
+/**
  * 由场景包围盒计算相机距离：取垂直与水平方向所需距离的较大者。
  *
  * @param bounds 场景包围盒
  * @param fovDeg 相机垂直视场角（度）
  * @param aspect 视口宽高比
+ * @param safe 视口安全区：右侧被面板占用时相机额外后退，避免灯牌被面板遮挡
  */
 export function computeCameraDistance(
   bounds: Bounds,
   fovDeg: number,
-  aspect: number
+  aspect: number,
+  safe: ViewportSafeArea = { viewportWidthPx: 0, safeRightPx: 0 }
 ): number {
   const height = Math.abs(bounds.max.y - bounds.min.y);
   const width = Math.abs(bounds.max.x - bounds.min.x);
@@ -34,7 +46,20 @@ export function computeCameraDistance(
   const hFov = 2 * Math.atan(Math.tan(vFov / 2) * safeAspect);
   const distV = height / 2 / Math.tan(vFov / 2);
   const distH = width / 2 / Math.tan(hFov / 2);
-  return Math.max(distV, distH) * CAMERA_PADDING;
+  let distance = Math.max(distV, distH);
+
+  // 右侧被 UI 占用时，可用区在视口内左右各偏移一半，场景必须退让到可用区内
+  if (safe.safeRightPx > 0 && safe.viewportWidthPx > 0) {
+    const ratio = Math.min(0.4, safe.safeRightPx / safe.viewportWidthPx);
+    const usable = 1 - ratio * 2;
+    const visibleWidth = 2 * Math.tan(hFov / 2) * distance;
+    const required = width / usable;
+    if (visibleWidth < required) {
+      distance = (distance * required) / visibleWidth;
+    }
+  }
+
+  return distance * CAMERA_PADDING;
 }
 
 /**
@@ -71,6 +96,8 @@ export class SceneRenderer {
   readonly available: boolean;
   /** 当前辉光强度（无论是否有 composer 都保留） */
   bloomStrength = 2.2;
+  /** 渲染器像素比上限（随质量档位变化） */
+  pixelRatioCap = 2;
 
   private readonly container: HTMLElement;
   private renderer: THREE.WebGLRenderer | null = null;
@@ -99,7 +126,8 @@ export class SceneRenderer {
     directionalLight.position.set(5, 10, 5);
     this.scene.add(directionalLight);
 
-    this.particles = new ParticleSystem(capacity, this.scene);
+    // 粒子挂在灯牌组下：旋转与平移作用于该组，粒子才能跟着转
+    this.particles = new ParticleSystem(capacity, this.lightGroup);
 
     try {
       if (!isWebGLAvailable()) throw new Error('WebGL unavailable');
@@ -108,7 +136,7 @@ export class SceneRenderer {
         powerPreference: 'high-performance',
         alpha: false,
       });
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.pixelRatioCap));
       renderer.setClearColor(0x000000);
       container.appendChild(renderer.domElement);
       this.renderer = renderer;
@@ -164,6 +192,12 @@ export class SceneRenderer {
     });
   }
 
+  /** 设置渲染器像素比上限（质量档位变化时调用） */
+  setPixelRatioCap(cap: number): void {
+    this.pixelRatioCap = cap;
+    this.renderer?.setPixelRatio(Math.min(window.devicePixelRatio || 1, cap));
+  }
+
   setBloomStrength(value: number): void {
     this.bloomStrength = value;
     if (this.bloomPass) {
@@ -179,6 +213,7 @@ export class SceneRenderer {
     const height = this.container.clientHeight || window.innerHeight || 1;
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
+    this.renderer?.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.pixelRatioCap));
     this.renderer?.setSize(width, height);
     this.composer?.setSize(width, height);
     this.bloomPass?.setSize(width, height);

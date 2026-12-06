@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { gsap } from 'gsap';
 import type { AppConfig, Intent, SceneId } from './types';
-import { loadConfig, saveConfig } from './core/config';
+import { loadConfig, resolvePaletteId, saveConfig } from './core/config';
 import {
   deletePreset,
   listPresets,
@@ -18,13 +18,12 @@ import { useGesture } from './core/useGesture';
 import { LANDMARK_INDEX, type HandLandmarks } from './core/gesture/HandLandmarks';
 import type { GestureKind } from './core/gesture/semantics';
 import { SCENES, getScene } from './shapes/registry';
-import { createRng } from './shapes/geometry';
 import { sampleTextPoints } from './shapes/TextPoints';
 import { getPalette } from './themes/palettes';
 import { COPY_VARIANTS, DEFAULT_NAMES } from './themes/templates';
-import { fillTemplate } from './themes/copy';
+import { fillTemplate, resolveNames } from './themes/copy';
 import {
-  buildExplosionCloud,
+  buildExplosionClouds,
   mergeMorphClouds,
   splitMorphBudget,
 } from './core/SceneBuilder';
@@ -37,6 +36,8 @@ import { UI_COPY } from './ui/copy';
 const SCENE_SEED = 20261206;
 /** 副标题相对主标题的下移距离（世界单位） */
 const SUBTITLE_OFFSET_Y = 2.6;
+/** 控制面板的默认宽度（像素），用于相机安全区估算 */
+const DEFAULT_PANEL_WIDTH = 288;
 /** 特效尚未挂载时的意图兜底值 */
 const FALLBACK_INTENT: Intent = {
   morphStrength: 1,
@@ -65,6 +66,7 @@ interface GestureState {
 export default function App() {
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<Stage | null>(null);
   const rendererRef = useRef<SceneRenderer | null>(null);
   const pointerRef = useRef<PointerBinding | null>(null);
@@ -90,6 +92,8 @@ export default function App() {
   configRef.current = config;
   const variantRef = useRef(variantIndex);
   variantRef.current = variantIndex;
+  const uiVisibleRef = useRef(uiVisible);
+  uiVisibleRef.current = uiVisible;
 
   /** 重建 morph 目标点阵：几何 + 主标题 + 副标题 */
   const rebuildTargets = useCallback((): void => {
@@ -98,10 +102,9 @@ export default function App() {
 
     const cfg = configRef.current;
     const scene = getScene(cfg.sceneId);
-    const palette = getPalette(cfg.paletteId);
+    const palette = getPalette(resolvePaletteId(cfg, cfg.sceneId));
     const preset = QUALITY_PRESETS[cfg.quality];
     const budget = splitMorphBudget(preset.morph);
-    const rand = createRng(SCENE_SEED);
 
     const geometry = scene.buildGeometry({
       seed: SCENE_SEED,
@@ -116,10 +119,10 @@ export default function App() {
 
     const variants = COPY_VARIANTS[cfg.sceneId];
     const variant = variants[variantRef.current % variants.length];
-    const names = {
-      name1: cfg.name1.trim() || DEFAULT_NAMES[cfg.sceneId].name1,
-      name2: cfg.name2.trim() || DEFAULT_NAMES[cfg.sceneId].name2,
-    };
+    const names = resolveNames(
+      { name1: cfg.name1, name2: cfg.name2 },
+      cfg.sceneId
+    );
     const titleText = cfg.titleOverride.trim() || fillTemplate(variant.title, names);
     const subtitleText =
       cfg.subtitleOverride.trim() || fillTemplate(variant.subtitle, names);
@@ -160,8 +163,9 @@ export default function App() {
 
     renderer.particles.setMorphTargets(geometry, geometry.count);
     renderer.particles.setTextTargets(text);
-    renderer.particles.setExplosionTargets(buildExplosionCloud(geometry, rand));
-    renderer.particles.setTextExplosionTargets(buildExplosionCloud(text, rand));
+    const explosions = buildExplosionClouds(geometry, text);
+    renderer.particles.setExplosionTargets(explosions.geometry);
+    renderer.particles.setTextExplosionTargets(explosions.text);
     renderer.particles.setDecoration(decoration, {
       drift: 0.9,
       top: 26,
@@ -169,15 +173,22 @@ export default function App() {
     });
   }, []);
 
-  /** 依据场景包围盒自动取景 */
+  /** 依据场景包围盒自动取景（右侧面板占位时相机后退，避免灯牌被遮） */
   const frameCamera = useCallback((id: SceneId, animate: boolean): void => {
     const renderer = rendererRef.current;
     if (!renderer) return;
     const bounds = getScene(id).bounds;
+    const safeRightPx = uiVisibleRef.current
+      ? panelRef.current?.offsetWidth || DEFAULT_PANEL_WIDTH
+      : 0;
     const distance = computeCameraDistance(
       bounds,
       renderer.camera.fov,
-      renderer.camera.aspect
+      renderer.camera.aspect,
+      {
+        viewportWidthPx: window.innerWidth || 1,
+        safeRightPx,
+      }
     );
     cameraRef.current.centerY = (bounds.min.y + bounds.max.y) / 2;
     if (animate) {
@@ -345,6 +356,7 @@ export default function App() {
 
     const stage = new Stage(configRef.current.sceneId);
     const renderer = new SceneRenderer(container, PARTICLE_CAPACITY);
+    renderer.setPixelRatioCap(QUALITY_PRESETS[configRef.current.quality].pixelRatio);
     const effects = new Effects(
       renderer.scene,
       QUALITY_PRESETS[configRef.current.quality].effectCap
@@ -440,12 +452,14 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [config, variantIndex, rebuildTargets]);
 
-  // 质量档位变化时重建特效池（特效上限随档位变化）
+  // 质量档位变化时重建特效池（特效上限随档位变化），并同步渲染像素比上限
   useEffect(() => {
     const renderer = rendererRef.current;
     if (!renderer) return;
+    const preset = QUALITY_PRESETS[config.quality];
+    renderer.setPixelRatioCap(preset.pixelRatio);
     effectsRef.current?.dispose();
-    const effects = new Effects(renderer.scene, QUALITY_PRESETS[config.quality].effectCap);
+    const effects = new Effects(renderer.scene, preset.effectCap);
     effectsRef.current = effects;
     effectControllerRef.current = new EffectController(effects, () =>
       stageRef.current ? stageRef.current.intent : FALLBACK_INTENT
@@ -456,9 +470,17 @@ export default function App() {
   useEffect(() => {
     const renderer = rendererRef.current;
     if (!renderer) return;
-    const palette = getPalette(configRef.current.paletteId);
-    renderer.setBloomStrength(configRef.current.bloomStrength * palette.bloom);
-  }, [config.bloomStrength, config.paletteId]);
+    const cfg = configRef.current;
+    const palette = getPalette(resolvePaletteId(cfg, cfg.sceneId));
+    renderer.setBloomStrength(cfg.bloomStrength * palette.bloom);
+  }, [config.bloomStrength, config.paletteId, config.paletteLocked, config.sceneId]);
+
+  // 面板显隐变化后重新取景，避免灯牌被面板遮挡
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    frameCamera(stage.sceneId, true);
+  }, [uiVisible, frameCamera]);
 
   // 配置持久化
   useEffect(() => {
@@ -480,7 +502,10 @@ export default function App() {
         ref={videoRef}
         muted
         playsInline
-        className="absolute bottom-4 left-4 h-24 w-32 rounded-lg border border-white/10 object-cover opacity-50"
+        className={[
+          'absolute bottom-4 left-4 h-24 w-32 rounded-lg border border-white/10 object-cover opacity-50',
+          uiVisible ? '' : 'hidden',
+        ].join(' ')}
       />
 
       {uiVisible ? (
@@ -490,7 +515,7 @@ export default function App() {
               <TemplateBar onApply={applyTemplate} />
             </div>
           </div>
-          <div className="absolute right-0 top-0 h-full">
+          <div ref={panelRef} className="absolute right-0 top-0 h-full">
             <ControlPanel
               config={config}
               onChange={(patch) => setConfig((prev) => ({ ...prev, ...patch }))}
@@ -512,7 +537,13 @@ export default function App() {
         </>
       ) : null}
 
-      <div className="absolute bottom-4 right-80 flex items-center gap-3">
+      <div
+        data-testid="status-bar"
+        className={[
+          'absolute bottom-4 right-80 flex items-center gap-3',
+          uiVisible ? '' : 'hidden',
+        ].join(' ')}
+      >
         <StatusBadge status={status} message={error ?? undefined} />
         <button
           type="button"

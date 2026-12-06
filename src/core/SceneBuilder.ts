@@ -1,4 +1,5 @@
 import type { PointCloud, Vec3 } from '../types';
+import { createRng } from '../shapes/geometry';
 
 /** 几何与文字的配额比例（设计文档 §5.4、§11-5） */
 const GEOMETRY_RATIO = 0.45;
@@ -6,6 +7,10 @@ const GEOMETRY_RATIO = 0.45;
 const TITLE_RATIO = 0.75;
 /** 散开态的球壳半径（世界单位） */
 export const EXPLOSION_RADIUS = 45;
+/** 几何散开态的固定种子 */
+const GEOMETRY_EXPLOSION_SEED = 9101;
+/** 文字散开态的固定种子（与几何分开，保证文字散开不随几何点数变化） */
+const TEXT_EXPLOSION_SEED = 9202;
 
 export interface MorphBudget {
   geometry: number;
@@ -95,4 +100,20 @@ export function buildExplosionCloud(
   }
 
   return { positions, colors, count };
+}
+
+/**
+ * 生成几何与文字各自的散开态点阵。
+ *
+ * 两个池使用互不相干的固定种子：文字的散开目标与几何点数无关，
+ * 切换场景（几何点数变化）时文字不会跟着乱窜。
+ */
+export function buildExplosionClouds(
+  geometry: PointCloud,
+  text: PointCloud
+): { geometry: PointCloud; text: PointCloud } {
+  return {
+    geometry: buildExplosionCloud(geometry, createRng(GEOMETRY_EXPLOSION_SEED)),
+    text: buildExplosionCloud(text, createRng(TEXT_EXPLOSION_SEED)),
+  };
 }

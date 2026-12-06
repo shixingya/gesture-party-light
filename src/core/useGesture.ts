@@ -64,6 +64,14 @@ export function useGesture({
         const video = videoRef.current;
         if (!video) throw new Error('缺少视频元素');
 
+        // 能力预检：非安全上下文或不支持的浏览器上 mediaDevices 可能不存在
+        if (
+          typeof navigator === 'undefined' ||
+          typeof navigator.mediaDevices?.getUserMedia !== 'function'
+        ) {
+          throw new Error('当前环境无法访问摄像头，请改用鼠标操作');
+        }
+
         const fileset = await FilesetResolver.forVisionTasks(WASM_PATH);
         const baseOptions = { modelAssetPath: MODEL_PATH };
         const options: HandLandmarkerOptions = {

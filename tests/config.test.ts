@@ -3,6 +3,7 @@ import {
   CONFIG_STORAGE_KEY,
   DEFAULT_CONFIG,
   loadConfig,
+  resolvePaletteId,
   sanitizeConfig,
   saveConfig,
 } from '../src/core/config';
@@ -65,6 +66,26 @@ describe('sanitizeConfig', () => {
 
   it('保留合法的调色板 id', () => {
     expect(sanitizeConfig({ paletteId: 'wedding' }).paletteId).toBe('wedding');
+  });
+});
+
+describe('配色跟随场景', () => {
+  it('未锁定配色时使用当前场景自己的配色', () => {
+    const config = sanitizeConfig({ sceneId: 'wedding' });
+    expect(resolvePaletteId(config, 'wedding')).toBe('wedding');
+  });
+
+  it('用户显式改过配色后保持用户选择', () => {
+    const config = sanitizeConfig({ paletteId: 'melody', paletteLocked: true });
+    expect(resolvePaletteId(config, 'wedding')).toBe('melody');
+  });
+
+  it('默认不锁定配色', () => {
+    expect(DEFAULT_CONFIG.paletteLocked).toBe(false);
+  });
+
+  it('非布尔值的 paletteLocked 回落为 false', () => {
+    expect(sanitizeConfig({ paletteLocked: 'yes' }).paletteLocked).toBe(false);
   });
 });
 

@@ -154,6 +154,35 @@ describe('createPointerController', () => {
     binding.dispose();
   });
 
+  it('键盘动作可以接管手势通道已占有的属性', () => {
+    const stage = new Stage('twelveGods');
+    const element = makeElement();
+    const binding = createPointerController({
+      element,
+      stage,
+      onSceneChange: vi.fn(),
+      onFireworks: vi.fn(),
+      onPetalRain: () =>
+        stage.write('pointer', { petalRain: !stage.intent.petalRain }),
+      onToggleMorph: () =>
+        stage.write('pointer', {
+          morphStrength: stage.intent.morphStrength > 0.5 ? 0 : 1,
+        }),
+      onToggleFullscreen: vi.fn(),
+      onToggleUi: vi.fn(),
+      onSavePreset: vi.fn(),
+    });
+
+    // 手势通道先占用花瓣雨
+    stage.activate('gesture');
+    stage.write('gesture', { petalRain: true });
+    expect(stage.intent.petalRain).toBe(true);
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'p' }));
+    expect(stage.intent.petalRain).toBe(false);
+    binding.dispose();
+  });
+
   it('stops reacting to events after dispose', () => {
     const stage = new Stage('twelveGods');
     const element = makeElement();

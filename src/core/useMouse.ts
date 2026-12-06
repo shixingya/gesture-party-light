@@ -150,6 +150,9 @@ export function createPointerController(
     const action = KEY_MAP[event.key] ?? KEY_MAP[event.key.toLowerCase()];
     if (!action) return;
 
+    // 键盘与鼠标同属指针通道：先激活，键盘才能接管手势通道已占有的属性
+    stage.activate('pointer');
+
     switch (action) {
       case 'scene1':
         opts.onSceneChange('twelveGods');

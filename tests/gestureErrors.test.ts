@@ -37,4 +37,17 @@ describe('手势错误文案', () => {
   it('非 Error 值也能得到中文文案', () => {
     expect(describeGestureError('boom')).toBe('手势不可用');
   });
+
+  it('非安全上下文引发的 TypeError 不透出英文原文', () => {
+    const error = new TypeError(
+      "Cannot read properties of undefined (reading 'getUserMedia')"
+    );
+    expect(describeGestureError(error)).toBe('手势不可用');
+    expect(describeGestureError(error)).not.toMatch(/[A-Za-z]/);
+  });
+
+  it('应用自己抛出的中文提示原样保留', () => {
+    const message = '当前页面不是安全上下文（http），浏览器已禁用摄像头；请用 https 访问';
+    expect(describeGestureError(new Error(message))).toBe(message);
+  });
 });

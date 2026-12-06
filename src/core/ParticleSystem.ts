@@ -223,7 +223,7 @@ class ParticlePool {
 export class ParticleSystem {
   readonly object3D: THREE.Object3D;
 
-  private readonly scene: THREE.Scene;
+  private readonly container: THREE.Object3D;
   private readonly capacity: number;
   private readonly params: MorphParams;
 
@@ -238,11 +238,11 @@ export class ParticleSystem {
 
   constructor(
     capacity: number,
-    scene: THREE.Scene,
+    container: THREE.Object3D,
     params: MorphParams = DEFAULT_MORPH_PARAMS
   ) {
     this.capacity = capacity;
-    this.scene = scene;
+    this.container = container;
     this.params = params;
 
     this.morphPool = new ParticlePool(capacity, THREE.AdditiveBlending, 1);
@@ -267,7 +267,7 @@ export class ParticleSystem {
     this.object3D.add(this.morphPool.points);
     this.object3D.add(this.decorationPoints);
     this.object3D.add(this.textPool.points);
-    scene.add(this.object3D);
+    container.add(this.object3D);
   }
 
   /** 绑定灯牌几何目标 */
@@ -331,7 +331,7 @@ export class ParticleSystem {
   }
 
   dispose(): void {
-    this.scene.remove(this.object3D);
+    this.container.remove(this.object3D);
     this.morphPool.dispose();
     this.textPool.dispose();
     this.decorationGeometry.dispose();

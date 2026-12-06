@@ -15,6 +15,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   showSubtitle: true,
   fontScale: 1,
   paletteId: 'twelveGods',
+  paletteLocked: false,
   customPalette: null,
   bloomStrength: 1,
   quality: 'medium',
@@ -53,10 +54,25 @@ export function sanitizeConfig(raw: unknown): AppConfig {
     paletteId: isPaletteId(source.paletteId)
       ? source.paletteId
       : DEFAULT_CONFIG.paletteId,
+    paletteLocked: bool(source.paletteLocked, DEFAULT_CONFIG.paletteLocked),
     customPalette: typeof source.customPalette === 'string' ? source.customPalette : null,
     bloomStrength: num(source.bloomStrength, DEFAULT_CONFIG.bloomStrength),
     quality: isQuality(source.quality) ? source.quality : DEFAULT_CONFIG.quality,
   };
+}
+
+/**
+ * 解析当前生效的配色 id。
+ *
+ * 未被用户锁定时，配色跟随场景（十二花神 / 美乐蒂 / 婚礼 各有自己的配色）；
+ * 用户在控制面板里显式选过配色后锁定，切换场景不再改变配色。
+ */
+export function resolvePaletteId(
+  config: Pick<AppConfig, 'paletteId' | 'paletteLocked'>,
+  sceneId: SceneId
+): string {
+  if (config.paletteLocked) return config.paletteId;
+  return sceneId;
 }
 
 function resolveStorage(storage?: Storage): Storage | undefined {

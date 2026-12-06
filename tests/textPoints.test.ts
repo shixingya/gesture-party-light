@@ -113,6 +113,62 @@ function createStubCanvas(): HTMLCanvasElement {
   return canvas;
 }
 
+/** 按字号测量宽度的桩件，并记录 fillText 的每一行 */
+function createFontAwareCanvas(): {
+  canvas: HTMLCanvasElement;
+  lines: string[];
+} {
+  const lines: string[] = [];
+  const context = {
+    font: '',
+    fillStyle: '',
+    textAlign: '',
+    textBaseline: '',
+    measureText: (text: string) => {
+      const size = Number(/(\d+)px/.exec(context.font)?.[1] ?? '240');
+      return {
+        width: text.length * size,
+        actualBoundingBoxAscent: size,
+        actualBoundingBoxDescent: 0,
+      } as TextMetrics;
+    },
+    fillText: (text: string) => {
+      lines.push(text);
+    },
+    clearRect: () => undefined,
+    getImageData: (_x: number, _y: number, width: number, height: number) => {
+      const data = new Uint8ClampedArray(width * height * 4);
+      for (let i = 0; i < width * height; i++) {
+        data[i * 4] = 255;
+        data[i * 4 + 1] = 255;
+        data[i * 4 + 2] = 255;
+        data[i * 4 + 3] = 255;
+      }
+      return { data, width, height } as ImageData;
+    },
+  };
+
+  const canvas = {
+    width: 300,
+    height: 200,
+    getContext: () => context,
+  } as unknown as HTMLCanvasElement;
+
+  return { canvas, lines };
+}
+
+describe('超长文案', () => {
+  it('自动换行，文字不会被画布边界裁掉', () => {
+    const { canvas, lines } = createFontAwareCanvas();
+    const text = '祝'.repeat(60);
+
+    sampleTextPoints(text, { budget: 500, canvas, fontSize: 240, maxWidth: 18 });
+
+    expect(lines.length).toBeGreaterThan(1);
+    expect(lines.join('')).toBe(text);
+  });
+});
+
 describe('sampleTextPoints', () => {
   it('maps the rendered text into world units centred on the origin', () => {
     const cloud = sampleTextPoints('祝小明生日快乐', {
